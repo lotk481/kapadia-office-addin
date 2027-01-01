@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
-import { encodeShareId, graphAccessMessage, safeOutputName, sharePointItemPath } from "../folderLink";
+import { assistantStamp, encodeShareId, FOLDER_CONFLICT_BEHAVIOR, graphAccessMessage, safeOutputName, sharePointItemPath } from "../folderLink";
+import { FOLDER_ASSISTANT_SIGN_IN } from "../../components/FolderAssistantPanel";
 import { runFolderAssistant } from "../folderAssistant";
 import { assertMatterMatchesFolder, liveSharePointMatters, matterForFolder, matterNumberFromPath } from "../folderMatter";
 import { extractDriveFileText, extractPdfText, PDF_SKIP_NOTE } from "../fileText";
@@ -39,6 +40,11 @@ describe("folder assistant", () => {
     const name = safeOutputName("Buyer Rider.docx", "2027-01-01T12:00:00");
     expect(name).toBe("Buyer Rider - assistant 2027-01-01T12-00-00.docx");
     expect(name).not.toContain(":");
+    const timed = safeOutputName("Deed.docx", assistantStamp(new Date("2027-01-01T22:45:09Z")));
+    expect(timed).toMatch(/^Deed - assistant 2027-01-01 \d{6}\.docx$/);
+    expect(timed).not.toBe(safeOutputName("Deed.docx", "2027-01-01"));
+    expect(FOLDER_CONFLICT_BEHAVIOR).toBe("rename");
+    expect(FOLDER_ASSISTANT_SIGN_IN).toBe("Sign in to use the Folder assistant");
   });
 
   it("fills a template into a new highlighted document and keeps reference sources configurable", async () => {

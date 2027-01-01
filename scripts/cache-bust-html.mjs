@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = process.argv[2] ?? "out";
-const version = process.argv[3] ?? "1.3.1";
+const version = process.argv[3] ?? "1.3.2";
 
 function walk(dir) {
   for (const name of readdirSync(dir)) {

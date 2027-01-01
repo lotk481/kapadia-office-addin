@@ -32,6 +32,23 @@ export function fileNameFromUrl(url: string): string {
   return clean.split("/").pop() || "document";
 }
 
+export const FOLDER_CONFLICT_BEHAVIOR = "rename";
+
+export function assistantStamp(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}${pick("minute")}${pick("second")}`;
+}
+
 export function safeOutputName(baseName: string, stamp: string): string {
   const stem = baseName.replace(/\.[^.]+$/, "").replace(/[:/\\?*"<>|]/g, " ").replace(/\s+/g, " ").trim() || "document";
   const safeStamp = stamp.replace(/[:/\\?*"<>|]/g, "-");

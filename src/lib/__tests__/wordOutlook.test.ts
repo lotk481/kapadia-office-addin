@@ -180,4 +180,15 @@ describe("manifests", () => {
     expect(word).toContain("OpenWordPane");
     expect(word).toContain("graph.microsoft.com");
   });
+
+  it("escapes task pane query strings and uses version 1.3.2.0", () => {
+    const outlook = outlookManifest("https://lotk481.github.io/kapadia-office-addin");
+    const word = wordManifest("https://lotk481.github.io/kapadia-office-addin");
+    for (const manifest of [outlook, word]) {
+      expect(manifest).toContain("<Version>1.3.2.0</Version>");
+      expect(manifest).toContain("?v=1.3.2&amp;tool=matter");
+      expect(manifest).not.toMatch(/\?v=1\.3\.2&tool=/);
+      expect(manifest).not.toMatch(/&(?!amp;|lt;|gt;|quot;|apos;)/);
+    }
+  });
 });

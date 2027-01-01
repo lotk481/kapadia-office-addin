@@ -27,21 +27,25 @@ async function waitForOffice(timeoutMs = 4000): Promise<typeof Office | null> {
   return typeof window.Office?.onReady === "function" ? window.Office : null;
 }
 
+function hostFromOffice(office: typeof Office, host: unknown): HostMode {
+  if (host === office.HostType.Outlook || host === "Outlook") return "outlook";
+  if (host === office.HostType.Word || host === "Word") return "word";
+  return "browser";
+}
+
 export async function detectHost(): Promise<HostMode> {
   if (typeof window === "undefined") return "browser";
   const office = await waitForOffice();
   if (!office?.onReady) return "browser";
   try {
-    const info = await Promise.race([
-      office.onReady(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
-    ]);
-    if (!info || !("host" in info) || !info.host) return "browser";
-    if (info.host === office.HostType.Outlook) return "outlook";
-    if (info.host === office.HostType.Word) return "word";
-    return "browser";
+    const info = await office.onReady();
+    const readyHost = info && "host" in info ? info.host : null;
+    const contextHost = office.context?.host;
+    const mode = hostFromOffice(office, readyHost || contextHost);
+    if (mode !== "browser") return mode;
+    return hostFromOffice(office, contextHost);
   } catch {
-    return "browser";
+    return hostFromOffice(office, office.context?.host);
   }
 }
 

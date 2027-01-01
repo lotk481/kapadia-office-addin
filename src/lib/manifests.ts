@@ -2,7 +2,14 @@ export const OUTLOOK_ADDIN_ID = "7c4e2a91-3b6f-4d18-9e55-2a8c1f0b47d3";
 export const WORD_ADDIN_ID = "9f1d6c20-8a44-4e7b-b3c1-5d9e2a70f814";
 
 function xmlEscape(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+const PANE_VERSION = "1.3.2";
+
+function paneUrl(origin: string, query = ""): string {
+  const suffix = query ? `/?v=${PANE_VERSION}&${query}` : `/?v=${PANE_VERSION}`;
+  return xmlEscape(`${origin}${suffix}`);
 }
 
 function outlookButton(opts: {
@@ -52,14 +59,14 @@ export function outlookManifest(origin: string): string {
   xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0"
   xsi:type="MailApp">
   <Id>${OUTLOOK_ADDIN_ID}</Id>
-  <Version>1.3.1.0</Version>
+  <Version>1.3.2.0</Version>
   <ProviderName>Law Offices of Tejas S. Kapadia, PC</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Kapadia Law Outlook"/>
   <Description DefaultValue="Matter context, filing, templates, and pre-send checks for Kapadia Law."/>
   <IconUrl DefaultValue="${e}/icons/icon-64.png"/>
   <HighResolutionIconUrl DefaultValue="${e}/icons/icon-128.png"/>
-  <SupportUrl DefaultValue="${e}/?v=1.3.1"/>
+  <SupportUrl DefaultValue="${paneUrl(host)}"/>
   <AppDomains>
     <AppDomain>${e}</AppDomain>
     <AppDomain>https://login.microsoftonline.com</AppDomain>
@@ -76,13 +83,13 @@ export function outlookManifest(origin: string): string {
   <FormSettings>
     <Form xsi:type="ItemRead">
       <DesktopSettings>
-        <SourceLocation DefaultValue="${e}/?v=1.3.1"/>
+        <SourceLocation DefaultValue="${paneUrl(host)}"/>
         <RequestedHeight>450</RequestedHeight>
       </DesktopSettings>
     </Form>
     <Form xsi:type="ItemEdit">
       <DesktopSettings>
-        <SourceLocation DefaultValue="${e}/?v=1.3.1"/>
+        <SourceLocation DefaultValue="${paneUrl(host)}"/>
       </DesktopSettings>
     </Form>
   </FormSettings>
@@ -129,11 +136,11 @@ ${composeButtons}
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Commands.Url" DefaultValue="${e}/commands.html"/>
-        <bt:Url id="Taskpane.Url" DefaultValue="${e}/?v=1.3.1"/>
-        <bt:Url id="Matter.Url" DefaultValue="${e}/?v=1.3.1&tool=matter"/>
-        <bt:Url id="File.Url" DefaultValue="${e}/?v=1.3.1&tool=file"/>
-        <bt:Url id="Template.Url" DefaultValue="${e}/?v=1.3.1&tool=template"/>
-        <bt:Url id="Guard.Url" DefaultValue="${e}/?v=1.3.1&tool=guard"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="${paneUrl(host)}"/>
+        <bt:Url id="Matter.Url" DefaultValue="${paneUrl(host, "tool=matter")}"/>
+        <bt:Url id="File.Url" DefaultValue="${paneUrl(host, "tool=file")}"/>
+        <bt:Url id="Template.Url" DefaultValue="${paneUrl(host, "tool=template")}"/>
+        <bt:Url id="Guard.Url" DefaultValue="${paneUrl(host, "tool=guard")}"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="GroupLabel" DefaultValue="Kapadia Law"/>
@@ -188,11 +195,11 @@ ${composeButtonsV11}
         </bt:Images>
         <bt:Urls>
           <bt:Url id="Commands.Url" DefaultValue="${e}/commands.html"/>
-          <bt:Url id="Taskpane.Url" DefaultValue="${e}/?v=1.3.1"/>
-          <bt:Url id="Matter.Url" DefaultValue="${e}/?v=1.3.1&tool=matter"/>
-          <bt:Url id="File.Url" DefaultValue="${e}/?v=1.3.1&tool=file"/>
-          <bt:Url id="Template.Url" DefaultValue="${e}/?v=1.3.1&tool=template"/>
-          <bt:Url id="Guard.Url" DefaultValue="${e}/?v=1.3.1&tool=guard"/>
+          <bt:Url id="Taskpane.Url" DefaultValue="${paneUrl(host)}"/>
+          <bt:Url id="Matter.Url" DefaultValue="${paneUrl(host, "tool=matter")}"/>
+          <bt:Url id="File.Url" DefaultValue="${paneUrl(host, "tool=file")}"/>
+          <bt:Url id="Template.Url" DefaultValue="${paneUrl(host, "tool=template")}"/>
+          <bt:Url id="Guard.Url" DefaultValue="${paneUrl(host, "tool=guard")}"/>
         </bt:Urls>
         <bt:ShortStrings>
           <bt:String id="GroupLabel" DefaultValue="Kapadia Law"/>
@@ -248,14 +255,14 @@ export function wordManifest(origin: string): string {
   xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
   xsi:type="TaskPaneApp">
   <Id>${WORD_ADDIN_ID}</Id>
-  <Version>1.3.1.0</Version>
+  <Version>1.3.2.0</Version>
   <ProviderName>Law Offices of Tejas S. Kapadia, PC</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Kapadia Law Word"/>
   <Description DefaultValue="Word drafting tools plus Outlook matter, filing, and draft checks for the open document."/>
   <IconUrl DefaultValue="${e}/icons/icon-64.png"/>
   <HighResolutionIconUrl DefaultValue="${e}/icons/icon-128.png"/>
-  <SupportUrl DefaultValue="${e}/?v=1.3.1"/>
+  <SupportUrl DefaultValue="${paneUrl(host)}"/>
   <AppDomains>
     <AppDomain>${e}</AppDomain>
     <AppDomain>https://login.microsoftonline.com</AppDomain>
@@ -265,7 +272,7 @@ export function wordManifest(origin: string): string {
     <Host Name="Document"/>
   </Hosts>
   <DefaultSettings>
-    <SourceLocation DefaultValue="${e}/?v=1.3.1"/>
+    <SourceLocation DefaultValue="${paneUrl(host)}"/>
   </DefaultSettings>
   <Permissions>ReadWriteDocument</Permissions>
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
@@ -297,11 +304,11 @@ ${buttons}
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Commands.Url" DefaultValue="${e}/commands.html"/>
-        <bt:Url id="Taskpane.Url" DefaultValue="${e}/?v=1.3.1"/>
-        <bt:Url id="Matter.Url" DefaultValue="${e}/?v=1.3.1&tool=matter"/>
-        <bt:Url id="File.Url" DefaultValue="${e}/?v=1.3.1&tool=file"/>
-        <bt:Url id="Template.Url" DefaultValue="${e}/?v=1.3.1&tool=template"/>
-        <bt:Url id="Guard.Url" DefaultValue="${e}/?v=1.3.1&tool=guard"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="${paneUrl(host)}"/>
+        <bt:Url id="Matter.Url" DefaultValue="${paneUrl(host, "tool=matter")}"/>
+        <bt:Url id="File.Url" DefaultValue="${paneUrl(host, "tool=file")}"/>
+        <bt:Url id="Template.Url" DefaultValue="${paneUrl(host, "tool=template")}"/>
+        <bt:Url id="Guard.Url" DefaultValue="${paneUrl(host, "tool=guard")}"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="GroupLabel" DefaultValue="Kapadia Law"/>

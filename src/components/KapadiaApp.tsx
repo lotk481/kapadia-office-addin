@@ -98,6 +98,7 @@ const EMPTY_LIVE_EMAIL: SampleEmail = {
 
 export function KapadiaApp() {
   const [host, setHost] = useState<HostMode>("browser");
+  const [hostReady, setHostReady] = useState(false);
   const [workspace, setWorkspace] = useState<Workspace>("outlook");
   const [outlookTool, setOutlookTool] = useState<OutlookTool>("matter");
   const [wordTool, setWordTool] = useState<WordTool>("matter");
@@ -135,10 +136,12 @@ export function KapadiaApp() {
   useEffect(() => {
     const launch = readLaunchParams();
     detectHost().then(async (mode) => {
+      setHostReady(true);
       const preview = launch.preview === "word" || launch.preview === "outlook" ? launch.preview : null;
       const effective = preview ?? mode;
       if (preview) setPreviewHost(preview);
       setHost(effective);
+      setHostReady(true);
       if (isOutlookTool(launch.tool)) {
         setOutlookTool(launch.tool);
         if (effective === "word" || preview === "word") {
@@ -190,7 +193,7 @@ export function KapadiaApp() {
           }
         }
       }
-    });
+    }).catch(() => setHostReady(true));
     void (async () => {
       const mail = await restoreSession("mail");
       if (!mail) {
@@ -358,6 +361,14 @@ export function KapadiaApp() {
     setDocHtml(sanitizeHtml(el.innerHTML));
   }
 
+  if (!hostReady) {
+    return (
+      <div className="app" data-testid="app-root">
+        <p className="muted">Opening Kapadia Law…</p>
+      </div>
+    );
+  }
+
   return (
     <div className="app" data-testid="app-root">
       <header className="topbar">
@@ -511,7 +522,7 @@ export function KapadiaApp() {
                 setEmails((prev) => prev.map((m) => m.id === "mail-compose-guard" ? SAMPLE_EMAILS.find((s) => s.id === "mail-compose-guard")! : m));
                 setEmailId("mail-compose-guard");
               }} />}
-              {outlookTool === "assistant" && <FolderAssistantPanel matters={shownMatters} liveFiles={liveMode} onStatus={setStatus} />}
+              {outlookTool === "assistant" && <FolderAssistantPanel matters={shownMatters} liveFiles={liveMatters} onSignIn={() => void (liveMail ? continueSharePoint() : connectMicrosoft())} onStatus={setStatus} />}
               {status && <p className="muted" data-testid="status-line">{status}</p>}
             </div>
           </section>
@@ -573,6 +584,8 @@ export function KapadiaApp() {
                 docText={docRef.current?.innerText || docHtml.replace(/<[^>]+>/g, "\n")}
                 liveMail={liveMail}
                 liveFiles={liveMode}
+                sharePointReady={liveMatters}
+                onSignIn={() => void (liveMail ? continueSharePoint() : connectMicrosoft())}
                 onPickMatter={(number) => void hydrateMatter(number)}
                 onStatus={setStatus}
               />
