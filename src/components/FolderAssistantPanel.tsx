@@ -49,18 +49,28 @@ export function FolderAssistantPanel({
   const [resultTone, setResultTone] = useState<"ok" | "warn" | "error">("ok");
   const [resultUrl, setResultUrl] = useState("");
   const [folderPath, setFolderPath] = useState("");
+  const [documentName, setDocumentName] = useState("");
 
   const liveMatters = liveFiles ? liveSharePointMatters(matters) : matters;
   const folderMatter = matterForFolder(folderPath || link, liveMatters);
 
   useEffect(() => {
     void loadReferenceSources().then(setSources);
-    const current = currentDocumentUrl();
-    if (current) {
-      const folder = folderUrlForDocument(current) || current;
-      setLink(folder);
-      setFolderPath(folder);
-    }
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const current = currentDocumentUrl();
+      tries += 1;
+      if (current) {
+        setDocumentName(fileNameFromUrl(current));
+        const folder = folderUrlForDocument(current) || current;
+        setLink(folder);
+        setFolderPath(folder);
+        window.clearInterval(timer);
+      } else if (tries >= 20) {
+        window.clearInterval(timer);
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
   }, []);
 
   async function browse(target = link) {
@@ -240,7 +250,7 @@ export function FolderAssistantPanel({
             : folderMatter.note}
         </div>
       </details>
-      <p className="muted">Current file: {selected?.name || fileNameFromUrl(link) || "None selected"}</p>
+      <p className="muted" data-testid="assistant-current-file">Current file: {selected?.name || documentName || "None selected"}</p>
     </section>
   );
 }
