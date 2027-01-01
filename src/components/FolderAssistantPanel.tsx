@@ -33,7 +33,7 @@ export function FolderAssistantPanel({
   const [sources, setSources] = useState<ReferenceSource[]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
-  const [resultFailed, setResultFailed] = useState(false);
+  const [resultTone, setResultTone] = useState<"ok" | "warn" | "error">("ok");
   const [resultUrl, setResultUrl] = useState("");
   const [folderPath, setFolderPath] = useState("");
 
@@ -53,8 +53,9 @@ export function FolderAssistantPanel({
   async function browse(target = link) {
     setBusy(true);
     setResult("");
-    setResultFailed(false);
+    setResultTone("ok");
     setResultUrl("");
+    onStatus("");
     try {
       if (!looksLikeSharePointOrOneDrive(target)) throw new Error("Paste a SharePoint or OneDrive link, or use the open document’s folder.");
       if (!liveFiles) {
@@ -81,7 +82,7 @@ export function FolderAssistantPanel({
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not open that folder.";
       setResult(message);
-      setResultFailed(true);
+      setResultTone("error");
       onStatus(message);
     } finally {
       setBusy(false);
@@ -91,13 +92,14 @@ export function FolderAssistantPanel({
   async function run() {
     if (!selected || selected.folder) {
       setResult("Choose a file in the folder first.");
-      setResultFailed(true);
+      setResultTone("error");
       return;
     }
     setBusy(true);
     setResult("");
-    setResultFailed(false);
+    setResultTone("ok");
     setResultUrl("");
+    onStatus("");
     try {
       const stamp = new Date().toISOString().slice(0, 10);
       const pathForMatter = folderPath || link || selected.webUrl;
@@ -141,6 +143,7 @@ export function FolderAssistantPanel({
       });
       if (!liveFiles || selected.driveId === "sample") {
         setResult(`${matched.note} ${output.summary} Sample mode: ${output.outputName} was prepared and not written to SharePoint.`);
+        setResultTone(output.warning ? "warn" : "ok");
         onStatus(output.summary);
         return;
       }
@@ -153,12 +156,13 @@ export function FolderAssistantPanel({
         bytes: output.bytes,
       });
       setResult(`${matched.note} ${output.summary} Saved new file ${saved.name}. The original file was not changed.`);
+      setResultTone(output.warning ? "warn" : "ok");
       setResultUrl(saved.webUrl || "");
-      onStatus(`Saved ${saved.name}.`);
+      onStatus(output.warning ? output.summary : `Saved ${saved.name}.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The assistant could not finish.";
       setResult(message);
-      setResultFailed(true);
+      setResultTone("error");
       onStatus(message);
     } finally {
       setBusy(false);
@@ -178,7 +182,7 @@ export function FolderAssistantPanel({
           const folder = folderUrlForDocument(current);
           if (!folder) {
             setResult("The open document is not saved in SharePoint or OneDrive yet.");
-            setResultFailed(true);
+            setResultTone("error");
             return;
           }
           setLink(folder);
@@ -203,7 +207,7 @@ export function FolderAssistantPanel({
         {busy ? "Working…" : "Run on this file"}
       </button>
       {result && (
-        <div className={resultFailed ? "finding block" : "finding ok"} data-testid="assistant-result" role={resultFailed ? "alert" : undefined}>
+        <div className={resultTone === "error" ? "finding block" : resultTone === "warn" ? "finding warn" : "finding ok"} data-testid="assistant-result" role={resultTone === "ok" ? undefined : "alert"}>
           {result}
           {resultUrl && <> <a href={resultUrl} target="_blank" rel="noreferrer">Open new file</a></>}
         </div>

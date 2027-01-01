@@ -29,6 +29,9 @@ export default function RootLayout({
   return (
     <html lang="en" style={{ colorScheme: "light" }}>
       <head>
+        <meta httpEquiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+        <meta httpEquiv="Pragma" content="no-cache" />
+        <meta httpEquiv="Expires" content="0" />
         <script dangerouslySetInnerHTML={{ __html: historyGuard }} />
         <link rel="icon" href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/icons/icon-32.png`} />
       </head>
