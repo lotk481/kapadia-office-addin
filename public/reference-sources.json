@@ -1,0 +1,28 @@
+{
+  "sources": [
+    {
+      "id": "realestate-templates",
+      "label": "RealEstateFiles templates",
+      "kind": "sharepoint-folder",
+      "url": "https://kapadialaw.sharepoint.com/sites/RealEstateFiles/Shared Documents/Templates"
+    },
+    {
+      "id": "case-milestones",
+      "label": "Case Milestones",
+      "kind": "sharepoint-list",
+      "url": "https://kapadialaw.sharepoint.com/sites/RealEstateFiles/Lists/Case Milestones"
+    },
+    {
+      "id": "realestate-site",
+      "label": "RealEstateFiles",
+      "kind": "sharepoint-site",
+      "url": "https://kapadialaw.sharepoint.com/sites/RealEstateFiles"
+    },
+    {
+      "id": "matter-folder",
+      "label": "Current matter folder",
+      "kind": "matter-folder",
+      "url": ""
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import { OfficeScript } from "@/components/OfficeScript";
+import { StaticApiShim } from "@/components/StaticApiShim";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "Kapadia Law Office Add-in",
+  description:
+    "Outlook and Word tools for Law Offices of Tejas S. Kapadia, PC: matter context, filing, templates, clauses, and closing checks.",
+};
+
+const historyGuard = `
+(function () {
+  var pushState = history.pushState.bind(history);
+  var replaceState = history.replaceState.bind(history);
+  window.__kapadiaHistory = { pushState: pushState, replaceState: replaceState };
+  setInterval(function () {
+    if (typeof history.pushState !== "function") history.pushState = pushState;
+    if (typeof history.replaceState !== "function") history.replaceState = replaceState;
+  }, 200);
+})();
+`;
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="en" style={{ colorScheme: "light" }}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: historyGuard }} />
+        <link rel="icon" href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/icons/icon-32.png`} />
+      </head>
+      <body>
+        <StaticApiShim />
+        <OfficeScript />
+        {children}
+      </body>
+    </html>
+  );
+}
