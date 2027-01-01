@@ -4,6 +4,8 @@ import { encodeShareId, graphAccessMessage, safeOutputName, sharePointItemPath }
 import { runFolderAssistant } from "../folderAssistant";
 import { assertMatterMatchesFolder, liveSharePointMatters, matterForFolder, matterNumberFromPath } from "../folderMatter";
 import { extractDriveFileText, extractPdfText, PDF_SKIP_NOTE } from "../fileText";
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import { dropPdfTwins, isReadableText } from "../textQuality";
 import { extractDocxText } from "../docxText";
 import { buildHighlightedDocx, hasIllegalXmlChars, sanitizeXmlText, validateDocx } from "../highlightDocx";
 import { SAMPLE_MATTERS } from "../sampleData";
@@ -29,18 +31,6 @@ function liveMatter(number: string, title: string, address: string): Matter {
       titleCompany: "Live Title Company",
     },
   };
-}
-
-function pdfWithText(text: string): ArrayBuffer {
-  const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
-  const pdf = `%PDF-1.1
-1 0 obj<< /Length ${stream.length} >>stream
-${stream}
-endstream
-endobj
-trailer<< /Root 1 0 R >>
-%%EOF`;
-  return new TextEncoder().encode(pdf).buffer;
 }
 
 describe("folder assistant", () => {
@@ -146,7 +136,12 @@ describe("folder assistant", () => {
   });
 
   it("extracts PDF text and never returns raw PDF bytes", async () => {
-    const extracted = await extractPdfText(pdfWithText("Seller disclosure signed"));
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage();
+    const font = await pdf.embedFont(StandardFonts.TimesRoman);
+    page.drawText("Seller disclosure signed by the Paragas seller.", { x: 40, y: 700, size: 12, font });
+    const bytes = await pdf.save();
+    const extracted = await extractPdfText(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     expect(extracted).toContain("Seller disclosure signed");
     expect(extracted).not.toContain("%PDF");
 
@@ -246,5 +241,55 @@ describe("folder assistant", () => {
     expect(xml).not.toContain("\u000B");
     expect(xml).not.toContain("\u000C");
     expect(result.paragraphs.map((paragraph) => paragraph.text).join("\n")).toContain("12 SellerRoad");
+  });
+
+  it("extracts FlateDecode PDF text with pdf.js and skips a binary PDF", async () => {
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage();
+    const font = await pdf.embedFont(StandardFonts.TimesRoman);
+    page.drawText("Paragas grantor sold the property to Ahmed and Davt for 300000 dollars.", { x: 40, y: 700, size: 12, font });
+    const bytes = await pdf.save();
+    const extracted = await extractPdfText(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    expect(extracted).toContain("Paragas grantor");
+    expect(extracted).toContain("Ahmed and Davt");
+    expect(extracted).not.toMatch(/[^\x09\x0A\x0D\x20-\x7E]{8,}/);
+
+    const garbage = "º‘z•ky¶é<9Ôó[nà¬€P|8¯·¨’´Eáõcäßñ¥XÍ]".repeat(20);
+    expect(isReadableText(garbage)).toBe(false);
+  });
+
+  it("prefers a docx over its PDF twin and keeps garbage out of the blanks list", async () => {
+    const twins = dropPdfTwins([
+      { name: "Seller Docs Review.docx" },
+      { name: "Seller Docs Review.pdf" },
+      { name: "notes.md" },
+    ]);
+    expect(twins.kept.map((file) => file.name)).toEqual(["Seller Docs Review.docx", "notes.md"]);
+    expect(twins.skipped).toEqual(["Seller Docs Review.pdf"]);
+
+    const garbage = "º‘z•ky¶é<9Ôó[Fóª§ ,¼¹Ù}½‘Ä©ø>@¤¨šdi³IóŠ^HIw?@>o#Ò] ".repeat(30);
+    const result = await runFolderAssistant({
+      instruction: "Summarize this document and list any blanks or missing facts",
+      targetName: "Seller Docs Review.docx",
+      targetText: "Vicente Paragas grants the property to Ahmed and Davt. The price is stated in the deed. [HOLD: Instrument No.] ______",
+      folderFiles: [
+        { name: "Seller Docs Review.pdf", text: garbage },
+        { name: "DRAFT FOR REVIEW.pdf", text: garbage },
+        { name: "notes.md", text: "Seller Docs Review Notes for the January closing. [Review: marital status]" },
+      ],
+      matter: liveMatter("4746", "Paragas, Vicente V.", "12 Seller Road"),
+      folderPath: FOLDER_4746,
+      stamp: "2027-01-01",
+    });
+    const text = result.paragraphs.map((paragraph) => paragraph.text).join("\n");
+    expect(text).toContain("[HOLD: Instrument No.]");
+    expect(text).toContain("[Review: marital status]");
+    expect(text).not.toContain("Fóª§");
+    expect(text).not.toContain("º‘z•ky");
+    expect(result.warning).toBe(true);
+    expect(result.summary).toMatch(/Skipped Seller Docs Review\.pdf/);
+    expect(result.summary).toMatch(/Skipped DRAFT FOR REVIEW\.pdf/);
+    expect(result.paragraphs.filter((paragraph) => paragraph.text.startsWith("[")).length).toBeLessThanOrEqual(50);
+    await validateDocx(result.bytes);
   });
 });

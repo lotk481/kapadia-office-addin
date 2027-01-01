@@ -2,6 +2,7 @@ import { fillPlaceholders, remainingBlanks } from "./placeholders";
 import { safeOutputName } from "./folderLink";
 import { assertMatterMatchesFolder, matterNumberFromPath } from "./folderMatter";
 import { buildHighlightedDocx, sanitizeXmlText } from "./highlightDocx";
+import { dropPdfTwins, isReadableText, isSkipNote, readableBlank } from "./textQuality";
 import type { Matter } from "./types";
 
 export type FolderFileText = { name: string; text: string };
@@ -11,7 +12,11 @@ export type AssistantResult = {
   outputName: string;
   paragraphs: { text: string; highlight: boolean }[];
   bytes: Uint8Array;
+  warning: boolean;
 };
+
+const OUTPUT_CHAR_CAP = 200_000;
+const BLANK_CAP = 50;
 
 const FACT_FIELDS: { label: string; value: (matter: Matter) => string }[] = [
   { label: "Client", value: (matter) => matter.fields.clientNames },
@@ -50,10 +55,55 @@ function summaryLines(text: string): string[] {
 }
 
 function blanksIn(text: string): string[] {
-  const found = remainingBlanks(text);
+  if (!isReadableText(text)) return [];
+  const found = remainingBlanks(text).filter(readableBlank);
   const underscores = text.match(/_{3,}/g) ?? [];
-  const inserts = text.match(/\b(?:INSERT|BLANK|TBD|TODO)\b[^.\n]{0,40}/gi) ?? [];
-  return [...new Set([...found, ...underscores, ...inserts.map((item) => item.trim())])];
+  const inserts = (text.match(/\b(?:INSERT|BLANK|TBD|TODO)\b[^.\n]{0,40}/gi) ?? []).filter(readableBlank);
+  return [...new Set([...found, ...underscores, ...inserts.map((item) => item.trim())])].slice(0, BLANK_CAP);
+}
+
+function cleanSources(targetText: string, folderFiles: FolderFileText[]): {
+  targetText: string;
+  folderFiles: FolderFileText[];
+  notes: string[];
+} {
+  const notes: string[] = [];
+  const twins = dropPdfTwins(folderFiles);
+  for (const name of twins.skipped) notes.push(`Skipped ${name} because a Word file with the same name was used.`);
+  let cleanTarget = targetText;
+  if (!isReadableText(targetText) && !isSkipNote(targetText)) {
+    cleanTarget = "";
+    notes.push("The selected file did not contain readable text and was skipped.");
+  } else if (isSkipNote(targetText)) {
+    notes.push(targetText);
+    cleanTarget = "";
+  }
+  const folderClean: FolderFileText[] = [];
+  for (const file of twins.kept) {
+    if (isSkipNote(file.text) || !isReadableText(file.text)) {
+      notes.push(`Skipped ${file.name}: PDF text could not be extracted, or the text was not readable.`);
+      continue;
+    }
+    folderClean.push(file);
+  }
+  return { targetText: cleanTarget, folderFiles: folderClean, notes };
+}
+
+function capParagraphs(paragraphs: { text: string; highlight: boolean }[]): {
+  paragraphs: { text: string; highlight: boolean }[];
+  truncated: boolean;
+} {
+  const kept: { text: string; highlight: boolean }[] = [];
+  let used = 0;
+  for (const paragraph of paragraphs) {
+    if (used + paragraph.text.length > OUTPUT_CHAR_CAP) {
+      kept.push({ text: "The output was truncated at 200 KB of text.", highlight: true });
+      return { paragraphs: kept, truncated: true };
+    }
+    kept.push(paragraph);
+    used += paragraph.text.length;
+  }
+  return { paragraphs: kept, truncated: false };
 }
 
 function missingFacts(matter: Matter | null, documentText: string): string[] {
@@ -104,6 +154,8 @@ export async function runFolderAssistant(input: {
       : null,
   };
   const matter = input.matter;
+  const cleaned = cleanSources(input.targetText, input.folderFiles);
+  input = { ...input, targetText: cleaned.targetText, folderFiles: cleaned.folderFiles };
   const instruction = input.instruction.trim();
   const askFill = wants(instruction, /\b(fill|template|placeholder)\b/i) && !wants(instruction, /\b(summary|summarize|blanks?|missing facts?)\b/i);
   const askCompare = wants(instruction, /\b(compare|comparison|versus|vs\.?)\b/i);
@@ -112,7 +164,7 @@ export async function runFolderAssistant(input: {
   const askMissing = wants(instruction, /\bmissing facts?\b/i) || (askBlanks && wants(instruction, /\bmissing\b/i));
 
   const paragraphs: { text: string; highlight: boolean }[] = [];
-  const notes: string[] = [matterNote(folderNumber, matter)];
+  const notes: string[] = [matterNote(folderNumber, matter), ...cleaned.notes];
 
   if (askFill) {
     if (!matter) {
@@ -187,7 +239,15 @@ export async function runFolderAssistant(input: {
     paragraphs.push(...summaryLines(input.targetText).map((line) => ({ text: line, highlight: false })));
   }
 
+  const capped = capParagraphs(paragraphs);
+  if (capped.truncated) notes.push("The output was truncated at 200 KB of text.");
   const outputName = safeOutputName(input.targetName, input.stamp);
-  const bytes = await buildHighlightedDocx(paragraphs);
-  return { summary: notes.join(" "), outputName, paragraphs, bytes };
+  const bytes = await buildHighlightedDocx(capped.paragraphs);
+  return {
+    summary: notes.join(" "),
+    outputName,
+    paragraphs: capped.paragraphs,
+    bytes,
+    warning: cleaned.notes.length > 0 || capped.truncated,
+  };
 }
