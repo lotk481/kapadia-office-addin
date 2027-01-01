@@ -32,6 +32,8 @@ export function WordMatterFlow({
   docText,
   liveMail,
   liveFiles,
+  sharePointReady,
+  onSignIn,
   onPickMatter,
   onStatus,
 }: {
@@ -44,6 +46,8 @@ export function WordMatterFlow({
   docText: string;
   liveMail: boolean;
   liveFiles: boolean;
+  sharePointReady: boolean;
+  onSignIn: () => void;
   onPickMatter: (number: string) => void;
   onStatus: (status: string) => void;
 }) {
@@ -193,7 +197,7 @@ export function WordMatterFlow({
         )}
       </section>
 
-      <FolderAssistantPanel matters={matters} liveFiles={liveFiles} onStatus={onStatus} />
+      <FolderAssistantPanel matters={matters} liveFiles={sharePointReady} onSignIn={onSignIn} onStatus={onStatus} />
 
       <section className="flow-section" data-testid="section-outlook-draft">
         <h2>Outlook Draft</h2>

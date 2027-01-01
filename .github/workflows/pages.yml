@@ -28,6 +28,17 @@ jobs:
           mkdir -p dist
           unzip -o github-pages-dist.zip -d dist
           touch dist/.nojekyll
+      - name: Install xmllint
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate manifests
+        run: |
+          xmllint --noout dist/manifest-word.xml dist/manifest-outlook.xml
+          npx --yes office-addin-manifest validate dist/manifest-word.xml
+          npx --yes office-addin-manifest validate dist/manifest-outlook.xml
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

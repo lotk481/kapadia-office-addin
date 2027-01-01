@@ -1,0 +1,36 @@
+name: Validate Office manifests
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install xmllint
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate manifests
+        run: npx tsx scripts/gen-manifests.mts https://lotk481.github.io/kapadia-office-addin /tmp
+      - name: Validate XML and Office manifests
+        run: |
+          xmllint --noout /tmp/manifest-word.xml /tmp/manifest-outlook.xml
+          npx --yes office-addin-manifest validate /tmp/manifest-word.xml
+          npx --yes office-addin-manifest validate /tmp/manifest-outlook.xml
+          if grep -E '\?v=1\.3\.2&tool=' /tmp/manifest-word.xml /tmp/manifest-outlook.xml; then
+            echo "Manifest URLs contain a bare ampersand."
+            exit 1
+          fi

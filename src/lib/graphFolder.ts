@@ -1,7 +1,7 @@
 "use client";
 
 import { getAccessToken } from "./msalAuth";
-import { encodeShareId, fileNameFromUrl, graphAccessMessage, parentFolderUrl, sharePointItemPath } from "./folderLink";
+import { encodeShareId, fileNameFromUrl, FOLDER_CONFLICT_BEHAVIOR, graphAccessMessage, parentFolderUrl, sharePointItemPath } from "./folderLink";
 import { extractDriveFileText } from "./fileText";
 import { validateDocx } from "./highlightDocx";
 
@@ -152,7 +152,7 @@ export async function createFolderFile(opts: {
   await validateDocx(opts.bytes);
   const encoded = encodeURIComponent(opts.filename);
   const response = await graph(
-    `/drives/${opts.driveId}/items/${opts.folderId}:/${encoded}:/content?@microsoft.graph.conflictBehavior=fail`,
+    `/drives/${opts.driveId}/items/${opts.folderId}:/${encoded}:/content?@microsoft.graph.conflictBehavior=${FOLDER_CONFLICT_BEHAVIOR}`,
     {
       method: "PUT",
       headers: { "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
@@ -160,10 +160,9 @@ export async function createFolderFile(opts: {
     },
     true,
   );
-  if (response.status === 409) {
-    throw new Error(`"${opts.filename}" already exists. The assistant did not overwrite it.`);
+  if (!response.ok) {
+    throw new Error(response.status === 403 ? graphAccessMessage(403, "accessDenied") : `Could not save ${opts.filename} to SharePoint (${response.status}).`);
   }
-  if (!response.ok) throw new Error(response.status === 403 ? graphAccessMessage(403, "accessDenied") : `Could not create ${opts.filename} (${response.status}).`);
   return (await response.json()) as { name: string; webUrl?: string };
 }
 

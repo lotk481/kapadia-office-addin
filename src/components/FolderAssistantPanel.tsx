@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { runFolderAssistant } from "@/lib/folderAssistant";
-import { fileNameFromUrl, looksLikeSharePointOrOneDrive } from "@/lib/folderLink";
+import { assistantStamp, fileNameFromUrl, looksLikeSharePointOrOneDrive } from "@/lib/folderLink";
 import { liveSharePointMatters, matterForFolder } from "@/lib/folderMatter";
 import { folderUrlForDocument } from "@/lib/graphFolder";
 import {
@@ -17,13 +17,26 @@ import {
 import { loadReferenceSources, type ReferenceSource } from "@/lib/referenceSources";
 import type { Matter } from "@/lib/types";
 
+export const FOLDER_ASSISTANT_SIGN_IN = "Sign in to use the Folder assistant";
+
+function plainPaneError(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message : fallback;
+  if (/failed to fetch|networkerror|load failed/i.test(message)) {
+    return "SharePoint could not be reached. Check the connection and try again.";
+  }
+  if (/401|not signed in|interaction_required|login/i.test(message)) return FOLDER_ASSISTANT_SIGN_IN;
+  return message || fallback;
+}
+
 export function FolderAssistantPanel({
   matters,
   liveFiles,
+  onSignIn,
   onStatus,
 }: {
   matters: Matter[];
   liveFiles: boolean;
+  onSignIn: () => void;
   onStatus: (status: string) => void;
 }) {
   const [link, setLink] = useState("");
@@ -59,13 +72,11 @@ export function FolderAssistantPanel({
     try {
       if (!looksLikeSharePointOrOneDrive(target)) throw new Error("Paste a SharePoint or OneDrive link, or use the open document’s folder.");
       if (!liveFiles) {
-        setEntries([
-          { id: "sample-template", name: "Buyer-Rider-template.docx", folder: false, webUrl: target, driveId: "sample" },
-          { id: "sample-contract", name: "Fully-Executed-Contract.pdf", folder: false, webUrl: target, driveId: "sample" },
-        ]);
-        setSelected({ id: "sample-template", name: "Buyer-Rider-template.docx", folder: false, webUrl: target, driveId: "sample" });
-        setFolderPath(target);
-        setResult("Sample mode: showing sample folder files. Sign in to browse the live folder.");
+        setEntries([]);
+        setSelected(null);
+        setResult(FOLDER_ASSISTANT_SIGN_IN);
+        setResultTone("error");
+        onStatus(FOLDER_ASSISTANT_SIGN_IN);
         return;
       }
       const item = await resolveDriveItem(target);
@@ -80,7 +91,7 @@ export function FolderAssistantPanel({
       const matched = matterForFolder(opened, liveSharePointMatters(matters));
       onStatus(`Opened ${folder.name}. ${matched.note}`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not open that folder.";
+      const message = plainPaneError(error, "Could not open that folder.");
       setResult(message);
       setResultTone("error");
       onStatus(message);
@@ -101,7 +112,7 @@ export function FolderAssistantPanel({
     setResultUrl("");
     onStatus("");
     try {
-      const stamp = new Date().toISOString().slice(0, 10);
+      const stamp = assistantStamp();
       const pathForMatter = folderPath || link || selected.webUrl;
       const matched = matterForFolder(pathForMatter, liveFiles ? liveSharePointMatters(matters) : matters);
       let targetText = `${selected.name}\n[CLIENT NAME]\n[PROPERTY ADDRESS]\n[PURCHASE PRICE]`;
@@ -141,10 +152,10 @@ export function FolderAssistantPanel({
         folderPath: pathForMatter,
         stamp,
       });
-      if (!liveFiles || selected.driveId === "sample") {
-        setResult(`${matched.note} ${output.summary} Sample mode: ${output.outputName} was prepared and not written to SharePoint.`);
-        setResultTone(output.warning ? "warn" : "ok");
-        onStatus(output.summary);
+      if (!liveFiles) {
+        setResult(FOLDER_ASSISTANT_SIGN_IN);
+        setResultTone("error");
+        onStatus(FOLDER_ASSISTANT_SIGN_IN);
         return;
       }
       const folder = await resolveDriveItem(link);
@@ -160,7 +171,7 @@ export function FolderAssistantPanel({
       setResultUrl(saved.webUrl || "");
       onStatus(output.warning ? output.summary : `Saved ${saved.name}.`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "The assistant could not finish.";
+      const message = plainPaneError(error, "The assistant could not finish.");
       setResult(message);
       setResultTone("error");
       onStatus(message);
@@ -173,6 +184,14 @@ export function FolderAssistantPanel({
     <section className="flow-section" data-testid="folder-assistant">
       <h2>Folder assistant</h2>
       <p className="muted">Pick a folder or file, then say what to do. The assistant writes a new file and does not change the original.</p>
+      {!liveFiles && (
+        <div className="finding block" data-testid="assistant-signin" role="alert">
+          {FOLDER_ASSISTANT_SIGN_IN}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className="btn" data-testid="assistant-signin-button" type="button" onClick={onSignIn}>Sign in</button>
+          </div>
+        </div>
+      )}
       <label className="field">Folder or file link
         <input data-testid="assistant-link" type="text" value={link} onChange={(e) => { setLink(e.target.value); setFolderPath(e.target.value); }} placeholder="Paste a SharePoint or OneDrive link" />
       </label>
