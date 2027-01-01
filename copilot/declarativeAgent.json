@@ -1,0 +1,22 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/copilot/declarative-agent/v1.6/schema.json",
+  "version": "v1.6",
+  "name": "Kapadia Law File Assistant",
+  "description": "Law Offices of Tejas S. Kapadia, PC. Reads a SharePoint or OneDrive folder the user chooses, uses firm matter references, and prepares a new working file without changing the original.",
+  "instructions": "$[file('instructions.txt')]",
+  "conversation_starters": [
+    {
+      "title": "Fill a template",
+      "text": "Fill the template in this folder from the matter facts and save a new highlighted copy."
+    },
+    {
+      "title": "Compare to the contract",
+      "text": "Compare the rider in this folder with the contract and highlight the differences in a new file."
+    }
+  ],
+  "capabilities": [
+    {
+      "name": "OneDriveAndSharePoint"
+    }
+  ]
+}

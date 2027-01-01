@@ -1,0 +1,36 @@
+{
+  "name": "kapadia-office-addin",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@azure/msal-browser": "^5.32.0",
+    "@electric-sql/pglite": "^0.6.4",
+    "isomorphic-dompurify": "^4.10.0",
+    "jszip": "^3.10.2",
+    "next": "15.5.9",
+    "pdf-lib": "^1.17.1",
+    "pg": "^8.23.1",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3",
+    "@types/node": "^20",
+    "@types/office-js": "^1.0.618",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "15.5.9",
+    "typescript": "^5",
+    "vitest": "^3.2.4"
+  }
+}

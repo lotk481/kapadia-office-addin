@@ -1,0 +1,214 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { runFolderAssistant } from "@/lib/folderAssistant";
+import { fileNameFromUrl, looksLikeSharePointOrOneDrive } from "@/lib/folderLink";
+import { liveSharePointMatters, matterForFolder } from "@/lib/folderMatter";
+import { folderUrlForDocument } from "@/lib/graphFolder";
+import {
+  createFolderFile,
+  currentDocumentUrl,
+  listDriveChildren,
+  readDriveFileText,
+  resolveDriveItem,
+  type DriveEntry,
+} from "@/lib/graphFolder";
+import { loadReferenceSources, type ReferenceSource } from "@/lib/referenceSources";
+import type { Matter } from "@/lib/types";
+
+export function FolderAssistantPanel({
+  matters,
+  liveFiles,
+  onStatus,
+}: {
+  matters: Matter[];
+  liveFiles: boolean;
+  onStatus: (status: string) => void;
+}) {
+  const [link, setLink] = useState("");
+  const [instruction, setInstruction] = useState("Write a summary plus a list of blanks and missing facts");
+  const [entries, setEntries] = useState<DriveEntry[]>([]);
+  const [selected, setSelected] = useState<DriveEntry | null>(null);
+  const [sources, setSources] = useState<ReferenceSource[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  const [resultUrl, setResultUrl] = useState("");
+  const [folderPath, setFolderPath] = useState("");
+
+  const liveMatters = liveFiles ? liveSharePointMatters(matters) : matters;
+  const folderMatter = matterForFolder(folderPath || link, liveMatters);
+
+  useEffect(() => {
+    void loadReferenceSources().then(setSources);
+    const current = currentDocumentUrl();
+    if (current) {
+      const folder = folderUrlForDocument(current) || current;
+      setLink(folder);
+      setFolderPath(folder);
+    }
+  }, []);
+
+  async function browse(target = link) {
+    setBusy(true);
+    setResult("");
+    setResultUrl("");
+    try {
+      if (!looksLikeSharePointOrOneDrive(target)) throw new Error("Paste a SharePoint or OneDrive link, or use the open document’s folder.");
+      if (!liveFiles) {
+        setEntries([
+          { id: "sample-template", name: "Buyer-Rider-template.docx", folder: false, webUrl: target, driveId: "sample" },
+          { id: "sample-contract", name: "Fully-Executed-Contract.pdf", folder: false, webUrl: target, driveId: "sample" },
+        ]);
+        setSelected({ id: "sample-template", name: "Buyer-Rider-template.docx", folder: false, webUrl: target, driveId: "sample" });
+        setFolderPath(target);
+        setResult("Sample mode: showing sample folder files. Sign in to browse the live folder.");
+        return;
+      }
+      const item = await resolveDriveItem(target);
+      const folder = item.folder ? item : await resolveDriveItem(item.parentUrl);
+      const children = await listDriveChildren(folder.driveId, folder.id);
+      setEntries(children);
+      const preferred = item.folder ? children.find((child) => !child.folder) ?? null : item;
+      setSelected(preferred);
+      const opened = folder.webUrl || target;
+      setLink(opened);
+      setFolderPath(opened);
+      const matched = matterForFolder(opened, liveSharePointMatters(matters));
+      onStatus(`Opened ${folder.name}. ${matched.note}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not open that folder.";
+      setResult(message);
+      onStatus(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function run() {
+    if (!selected || selected.folder) {
+      setResult("Choose a file in the folder first.");
+      return;
+    }
+    setBusy(true);
+    setResult("");
+    setResultUrl("");
+    try {
+      const stamp = new Date().toISOString().slice(0, 10);
+      const pathForMatter = folderPath || link || selected.webUrl;
+      const matched = matterForFolder(pathForMatter, liveFiles ? liveSharePointMatters(matters) : matters);
+      let targetText = `${selected.name}\n[CLIENT NAME]\n[PROPERTY ADDRESS]\n[PURCHASE PRICE]`;
+      let folderFiles = entries.filter((entry) => !entry.folder && entry.id !== selected.id).map((entry) => ({
+        name: entry.name,
+        text: entry.name,
+      }));
+      if (liveFiles && selected.driveId !== "sample") {
+        targetText = await readDriveFileText(selected.driveId, selected.id, selected.name);
+        folderFiles = [];
+        for (const entry of entries.filter((item) => !item.folder && item.id !== selected.id).slice(0, 8)) {
+          try {
+            folderFiles.push({ name: entry.name, text: await readDriveFileText(entry.driveId, entry.id, entry.name) });
+          } catch {
+            folderFiles.push({ name: entry.name, text: "" });
+          }
+        }
+        for (const source of sources.filter((item) => item.url && item.kind === "sharepoint-folder")) {
+          try {
+            const folder = await resolveDriveItem(source.url);
+            const children = await listDriveChildren(folder.driveId, folder.id);
+            for (const child of children.filter((item) => !item.folder).slice(0, 4)) {
+              folderFiles.push({ name: `${source.label}: ${child.name}`, text: await readDriveFileText(child.driveId, child.id, child.name) });
+            }
+          } catch {
+            /* A missing reference folder does not stop the chosen folder. */
+          }
+        }
+      }
+      const output = await runFolderAssistant({
+        instruction,
+        targetName: selected.name,
+        targetText,
+        folderFiles,
+        matter: matched.matter,
+        folderPath: pathForMatter,
+        stamp,
+      });
+      if (!liveFiles || selected.driveId === "sample") {
+        setResult(`${matched.note} ${output.summary} Sample mode: ${output.outputName} was prepared and not written to SharePoint.`);
+        onStatus(output.summary);
+        return;
+      }
+      const folder = await resolveDriveItem(link);
+      const folderItem = folder.folder ? folder : await resolveDriveItem(folder.parentUrl);
+      const saved = await createFolderFile({
+        driveId: folderItem.driveId,
+        folderId: folderItem.id,
+        filename: output.outputName,
+        bytes: output.bytes,
+      });
+      setResult(`${matched.note} ${output.summary} Saved new file ${saved.name}. The original file was not changed.`);
+      setResultUrl(saved.webUrl || "");
+      onStatus(`Saved ${saved.name}.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The assistant could not finish.";
+      setResult(message);
+      onStatus(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="flow-section" data-testid="folder-assistant">
+      <h2>Folder assistant</h2>
+      <p className="muted">Pick a folder or file, then say what to do. The assistant writes a new file and does not change the original.</p>
+      <label className="field">Folder or file link
+        <input data-testid="assistant-link" type="text" value={link} onChange={(e) => { setLink(e.target.value); setFolderPath(e.target.value); }} placeholder="Paste a SharePoint or OneDrive link" />
+      </label>
+      <div className="row">
+        <button className="btn secondary" data-testid="assistant-current-folder" type="button" onClick={() => {
+          const current = currentDocumentUrl();
+          const folder = folderUrlForDocument(current);
+          if (!folder) {
+            setResult("The open document is not saved in SharePoint or OneDrive yet.");
+            return;
+          }
+          setLink(folder);
+          setFolderPath(folder);
+          void browse(folder);
+        }}>Use this document’s folder</button>
+        <button className="btn secondary" data-testid="assistant-browse" type="button" disabled={busy} onClick={() => void browse()}>
+          {busy ? "Opening…" : "Browse"}
+        </button>
+      </div>
+      {entries.length > 0 && (
+        <label className="field">File
+          <select data-testid="assistant-file" value={selected?.id || ""} onChange={(e) => setSelected(entries.find((entry) => entry.id === e.target.value) ?? null)}>
+            {entries.filter((entry) => !entry.folder).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="field">Instruction
+        <textarea data-testid="assistant-instruction" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
+      </label>
+      <button className="btn" data-testid="assistant-run" type="button" disabled={busy} onClick={() => void run()}>
+        {busy ? "Working…" : "Run on this file"}
+      </button>
+      {result && (
+        <div className="finding ok" data-testid="assistant-result">
+          {result}
+          {resultUrl && <> <a href={resultUrl} target="_blank" rel="noreferrer">Open new file</a></>}
+        </div>
+      )}
+      <details>
+        <summary>Reference sources</summary>
+        {sources.map((source) => <div key={source.id} className="muted">{source.label}</div>)}
+        <div className="muted" data-testid="assistant-matter-source">
+          {folderMatter.matter
+            ? `Matter folder: ${folderMatter.matter.site} / ${folderMatter.matter.folderName}`
+            : folderMatter.note}
+        </div>
+      </details>
+      <p className="muted">Current file: {selected?.name || fileNameFromUrl(link) || "None selected"}</p>
+    </section>
+  );
+}
