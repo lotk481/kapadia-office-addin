@@ -4,7 +4,8 @@ import { encodeShareId, graphAccessMessage, safeOutputName, sharePointItemPath }
 import { runFolderAssistant } from "../folderAssistant";
 import { assertMatterMatchesFolder, liveSharePointMatters, matterForFolder, matterNumberFromPath } from "../folderMatter";
 import { extractDriveFileText, extractPdfText, PDF_SKIP_NOTE } from "../fileText";
-import { buildHighlightedDocx, validateDocx } from "../highlightDocx";
+import { extractDocxText } from "../docxText";
+import { buildHighlightedDocx, hasIllegalXmlChars, sanitizeXmlText, validateDocx } from "../highlightDocx";
 import { SAMPLE_MATTERS } from "../sampleData";
 import { DEFAULT_REFERENCE_SOURCES } from "../referenceSources";
 import type { Matter } from "../types";
@@ -202,5 +203,48 @@ describe("folder assistant", () => {
     expect(parsed?.libraryRelativePath).toContain("4746 - Paragas");
     expect(parsed?.libraryRelativePath).toContain("Seller Docs");
     expect(matterNumberFromPath("https://kapadialaw.sharepoint.com/sites/RealEstateFiles/Shared%")).toBeNull();
+  });
+
+  it("strips every Word control character before writing document.xml", async () => {
+    const dirty = "Seller deed\u000Bpackage\u000Cpage\u000Btwo\u0000\uFFFE end";
+    expect(sanitizeXmlText(dirty)).toBe("Seller deedpackagepagetwo end");
+    expect(sanitizeXmlText(`ok${String.fromCharCode(0xd800)}text`)).toBe("oktext");
+    expect(hasIllegalXmlChars(dirty)).toBe(true);
+
+    const source = new JSZip();
+    source.file("[Content_Types].xml", "<Types/>");
+    source.file(
+      "word/document.xml",
+      "<w:document><w:body><w:p><w:r><w:t>Seller deed\u000Bpackage and municipal search &#xC; complete for the Paragas closing.</w:t></w:r></w:p><w:p><w:r><w:t>Second\u000Bvertical tab and a form feed\u000Cstay out of the new file.</w:t></w:r></w:p></w:body></w:document>",
+    );
+    const sourceBytes = await source.generateAsync({ type: "uint8array" });
+    const extracted = await extractDocxText(sourceBytes.buffer.slice(sourceBytes.byteOffset, sourceBytes.byteOffset + sourceBytes.byteLength) as ArrayBuffer);
+    expect(extracted).toContain("Seller deedpackage");
+    expect(hasIllegalXmlChars(extracted)).toBe(false);
+
+    const markdown = await extractDriveFileText("notes.md", new TextEncoder().encode("Markdown note\u000Bwith a vertical tab and form feed\u000C.").buffer);
+    expect(hasIllegalXmlChars(markdown)).toBe(false);
+
+    const matter = liveMatter("4746", "Paragas\u000BVicente", "12 Seller\u000CRoad");
+    const result = await runFolderAssistant({
+      instruction: "Summarize this document and list any blanks or missing facts",
+      targetName: "Seller-Docs.docx",
+      targetText: extracted,
+      folderFiles: [
+        { name: "Seller-Docs.pdf", text: "PDF text\u000Bfrom the seller package with enough words to summarize the deed." },
+        { name: "notes.md", text: markdown },
+      ],
+      matter,
+      folderPath: FOLDER_4746,
+      stamp: "2027-01-01",
+    });
+    await validateDocx(result.bytes);
+    const zip = await JSZip.loadAsync(result.bytes);
+    const xml = await zip.file("word/document.xml")?.async("string");
+    expect(xml).toBeTruthy();
+    expect(hasIllegalXmlChars(xml || "")).toBe(false);
+    expect(xml).not.toContain("\u000B");
+    expect(xml).not.toContain("\u000C");
+    expect(result.paragraphs.map((paragraph) => paragraph.text).join("\n")).toContain("12 SellerRoad");
   });
 });

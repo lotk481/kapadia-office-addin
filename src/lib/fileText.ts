@@ -1,4 +1,5 @@
 import { extractDocxText } from "./docxText";
+import { sanitizeXmlText } from "./highlightDocx";
 
 export const PDF_SKIP_NOTE =
   "[PDF text could not be extracted. The file was skipped, and its bytes were not copied into the document.]";
@@ -100,17 +101,17 @@ export async function extractPdfText(buffer: ArrayBuffer): Promise<string> {
     pieces.push(...textFromPdfContent(content));
     streamRe.lastIndex = end + 9;
   }
-  const text = pieces.join("\n").replace(/[^\S\n]+/g, " ").trim();
+  const text = sanitizeXmlText(pieces.join("\n").replace(/[^\S\n]+/g, " ").trim());
   return text || PDF_SKIP_NOTE;
 }
 
 export async function extractDriveFileText(name: string, buffer: ArrayBuffer): Promise<string> {
   const bytes = new Uint8Array(buffer);
   const lower = name.toLowerCase();
-  if (lower.endsWith(".docx")) return extractDocxText(buffer);
-  if (lower.endsWith(".pdf") || looksLikePdf(bytes)) return extractPdfText(buffer);
+  if (lower.endsWith(".docx")) return sanitizeXmlText(await extractDocxText(buffer));
+  if (lower.endsWith(".pdf") || looksLikePdf(bytes)) return sanitizeXmlText(await extractPdfText(buffer));
   if (looksLikeBinary(bytes)) return BINARY_SKIP_NOTE;
-  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes).replace(/\u0000/g, "").trim();
+  const text = sanitizeXmlText(new TextDecoder("utf-8", { fatal: false }).decode(bytes)).trim();
   if (!text || looksLikeBinary(new TextEncoder().encode(text.slice(0, 800)))) return BINARY_SKIP_NOTE;
-  return text.slice(0, 20000);
+  return sanitizeXmlText(text.slice(0, 20000));
 }

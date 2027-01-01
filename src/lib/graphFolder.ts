@@ -77,12 +77,23 @@ async function resolveByLibraryPath(url: string): Promise<DriveEntry & { parentU
   return asDriveEntry(item, url);
 }
 
+async function resolveViaShare(url: string): Promise<DriveEntry & { parentUrl: string }> {
+  const item = await graphJson<GraphDriveItem>(
+    `/shares/${encodeShareId(url)}/driveItem?$select=id,name,webUrl,folder,parentReference`,
+  );
+  return asDriveEntry(item, url);
+}
+
 export async function resolveDriveItem(url: string): Promise<DriveEntry & { parentUrl: string }> {
+  if (sharePointItemPath(url)) {
+    try {
+      return await resolveByLibraryPath(url);
+    } catch {
+      /* A direct library path can fail for a sharing link. The shares endpoint is the fallback. */
+    }
+  }
   try {
-    const item = await graphJson<GraphDriveItem>(
-      `/shares/${encodeShareId(url)}/driveItem?$select=id,name,webUrl,folder,parentReference`,
-    );
-    return asDriveEntry(item, url);
+    return await resolveViaShare(url);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (!/403|accessDenied/i.test(message)) throw error;
@@ -95,6 +106,17 @@ export async function resolveDriveItem(url: string): Promise<DriveEntry & { pare
       }
       throw fallbackError instanceof Error ? fallbackError : new Error(graphAccessMessage(403, "accessDenied"));
     }
+  }
+}
+
+/** Reference folders are optional. A missing Templates folder or a denied share does not stop the chosen folder. */
+export async function resolveOptionalDriveItem(url: string): Promise<(DriveEntry & { parentUrl: string }) | null> {
+  try {
+    return await resolveDriveItem(url);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/403|404|accessDenied|denied access|not found/i.test(message)) return null;
+    return null;
   }
 }
 

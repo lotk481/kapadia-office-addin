@@ -11,6 +11,7 @@ import {
   listDriveChildren,
   readDriveFileText,
   resolveDriveItem,
+  resolveOptionalDriveItem,
   type DriveEntry,
 } from "@/lib/graphFolder";
 import { loadReferenceSources, type ReferenceSource } from "@/lib/referenceSources";
@@ -32,6 +33,7 @@ export function FolderAssistantPanel({
   const [sources, setSources] = useState<ReferenceSource[]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
+  const [resultFailed, setResultFailed] = useState(false);
   const [resultUrl, setResultUrl] = useState("");
   const [folderPath, setFolderPath] = useState("");
 
@@ -51,6 +53,7 @@ export function FolderAssistantPanel({
   async function browse(target = link) {
     setBusy(true);
     setResult("");
+    setResultFailed(false);
     setResultUrl("");
     try {
       if (!looksLikeSharePointOrOneDrive(target)) throw new Error("Paste a SharePoint or OneDrive link, or use the open document’s folder.");
@@ -78,6 +81,7 @@ export function FolderAssistantPanel({
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not open that folder.";
       setResult(message);
+      setResultFailed(true);
       onStatus(message);
     } finally {
       setBusy(false);
@@ -87,10 +91,12 @@ export function FolderAssistantPanel({
   async function run() {
     if (!selected || selected.folder) {
       setResult("Choose a file in the folder first.");
+      setResultFailed(true);
       return;
     }
     setBusy(true);
     setResult("");
+    setResultFailed(false);
     setResultUrl("");
     try {
       const stamp = new Date().toISOString().slice(0, 10);
@@ -113,7 +119,8 @@ export function FolderAssistantPanel({
         }
         for (const source of sources.filter((item) => item.url && item.kind === "sharepoint-folder")) {
           try {
-            const folder = await resolveDriveItem(source.url);
+            const folder = await resolveOptionalDriveItem(source.url);
+            if (!folder) continue;
             const children = await listDriveChildren(folder.driveId, folder.id);
             for (const child of children.filter((item) => !item.folder).slice(0, 4)) {
               folderFiles.push({ name: `${source.label}: ${child.name}`, text: await readDriveFileText(child.driveId, child.id, child.name) });
@@ -151,6 +158,7 @@ export function FolderAssistantPanel({
     } catch (error) {
       const message = error instanceof Error ? error.message : "The assistant could not finish.";
       setResult(message);
+      setResultFailed(true);
       onStatus(message);
     } finally {
       setBusy(false);
@@ -170,6 +178,7 @@ export function FolderAssistantPanel({
           const folder = folderUrlForDocument(current);
           if (!folder) {
             setResult("The open document is not saved in SharePoint or OneDrive yet.");
+            setResultFailed(true);
             return;
           }
           setLink(folder);
@@ -194,7 +203,7 @@ export function FolderAssistantPanel({
         {busy ? "Working…" : "Run on this file"}
       </button>
       {result && (
-        <div className="finding ok" data-testid="assistant-result">
+        <div className={resultFailed ? "finding block" : "finding ok"} data-testid="assistant-result" role={resultFailed ? "alert" : undefined}>
           {result}
           {resultUrl && <> <a href={resultUrl} target="_blank" rel="noreferrer">Open new file</a></>}
         </div>
