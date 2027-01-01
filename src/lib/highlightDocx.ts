@@ -1,18 +1,60 @@
 import JSZip from "jszip";
 
-const ILLEGAL_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
+/** XML 1.0 rejects these controls, U+FFFE, U+FFFF, and lone surrogates. Tab, LF, and CR stay. */
+const ILLEGAL_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
+function stripLoneSurrogates(value: string): string {
+  let next = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const following = value.charCodeAt(index + 1);
+      if (following >= 0xdc00 && following <= 0xdfff) {
+        next += value[index] + value[index + 1];
+        index += 1;
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) continue;
+    next += value[index];
+  }
+  return next;
+}
+
+export function hasIllegalXmlChars(value: string): boolean {
+  ILLEGAL_XML.lastIndex = 0;
+  if (ILLEGAL_XML.test(value)) return true;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const following = value.charCodeAt(index + 1);
+      if (following >= 0xdc00 && following <= 0xdfff) {
+        index += 1;
+        continue;
+      }
+      return true;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
+
+/** Remove every XML 1.0-invalid character. Safe to call on source text, PDF text, Markdown, and matter facts. */
+export function sanitizeXmlText(value: string): string {
+  return stripLoneSurrogates(value.replace(ILLEGAL_XML, ""));
+}
 
 export function xmlSafeText(value: string): string {
-  return value
-    .replace(ILLEGAL_XML, "")
+  return sanitizeXmlText(value)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }
 
 export function assertWellFormedXml(xml: string): void {
-  if (ILLEGAL_XML.test(xml)) {
+  if (hasIllegalXmlChars(xml)) {
     throw new Error("The generated document XML contains characters that are not valid in XML.");
   }
   const stack: string[] = [];
@@ -55,7 +97,7 @@ export async function buildHighlightedDocx(paragraphs: { text: string; highlight
   const body = paragraphs
     .map((paragraph) => {
       const highlight = paragraph.highlight ? "<w:highlight w:val=\"yellow\"/>" : "";
-      return `<w:p><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="22"/>${highlight}</w:rPr><w:t xml:space="preserve">${xmlSafeText(paragraph.text)}</w:t></w:r></w:p>`;
+      return `<w:p><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="22"/>${highlight}</w:rPr><w:t xml:space="preserve">${xmlSafeText(sanitizeXmlText(paragraph.text))}</w:t></w:r></w:p>`;
     })
     .join("");
   const zip = new JSZip();

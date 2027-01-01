@@ -1,7 +1,7 @@
 import { fillPlaceholders, remainingBlanks } from "./placeholders";
 import { safeOutputName } from "./folderLink";
 import { assertMatterMatchesFolder, matterNumberFromPath } from "./folderMatter";
-import { buildHighlightedDocx } from "./highlightDocx";
+import { buildHighlightedDocx, sanitizeXmlText } from "./highlightDocx";
 import type { Matter } from "./types";
 
 export type FolderFileText = { name: string; text: string };
@@ -88,7 +88,22 @@ export async function runFolderAssistant(input: {
 }): Promise<AssistantResult> {
   const folderNumber = matterNumberFromPath(input.folderPath);
   assertMatterMatchesFolder(folderNumber, input.matter);
-  const matter = input.matter && folderNumber && input.matter.number === folderNumber ? input.matter : null;
+  const matchedMatter = input.matter && folderNumber && input.matter.number === folderNumber ? input.matter : null;
+  input = {
+    ...input,
+    targetName: sanitizeXmlText(input.targetName),
+    targetText: sanitizeXmlText(input.targetText),
+    folderFiles: input.folderFiles.map((file) => ({ name: sanitizeXmlText(file.name), text: sanitizeXmlText(file.text) })),
+    matter: matchedMatter
+      ? {
+          ...matchedMatter,
+          fields: Object.fromEntries(
+            Object.entries(matchedMatter.fields).map(([key, value]) => [key, typeof value === "string" ? sanitizeXmlText(value) : value]),
+          ) as Matter["fields"],
+        }
+      : null,
+  };
+  const matter = input.matter;
   const instruction = input.instruction.trim();
   const askFill = wants(instruction, /\b(fill|template|placeholder)\b/i) && !wants(instruction, /\b(summary|summarize|blanks?|missing facts?)\b/i);
   const askCompare = wants(instruction, /\b(compare|comparison|versus|vs\.?)\b/i);
