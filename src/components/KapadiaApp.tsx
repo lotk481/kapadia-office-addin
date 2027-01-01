@@ -36,6 +36,7 @@ import { readWordMatterStamp } from "@/lib/officeHost";
 import { loadSharePointMatters, searchMatterEmails, uploadMatterFile } from "@/lib/graphLive";
 import { BASE_PATH } from "@/lib/firmConfig";
 import { WORD_TEMPLATES_ENABLED } from "@/lib/featureFlags";
+import { graphConnectionNotice } from "@/lib/graphNotice";
 
 type Workspace = "outlook" | "word" | "deploy" | "settings";
 type OutlookTool = "matter" | "file" | "template" | "guard" | "assistant";
@@ -109,7 +110,6 @@ export function KapadiaApp() {
   const [docHtml, setDocHtml] = useState(SAMPLE_WORD_DOCS["buyer-rider"].html);
   const [matterNumber, setMatterNumber] = useState("4811");
   const [clauses, setClauses] = useState<Clause[]>(SEED_CLAUSES);
-  const [graphDetail, setGraphDetail] = useState("Checking Microsoft Graph…");
   const [status, setStatus] = useState("");
   const [authError, setAuthError] = useState("");
   const [sharePointPending, setSharePointPending] = useState(false);
@@ -219,10 +219,6 @@ export function KapadiaApp() {
         /* Live lists can wait for the next open if SharePoint is briefly unavailable. */
       }
     })();
-    fetch("/api/graph/status")
-      .then((r) => r.json())
-      .then((j) => setGraphDetail(j.detail ?? "Sample data"))
-      .catch(() => setGraphDetail("Using sample data."));
     fetch("/api/clauses")
       .then((r) => r.json())
       .then((j) => {
@@ -257,7 +253,7 @@ export function KapadiaApp() {
     [email, shownMatters],
   );
 
-  async function finishSharePoint(account: string) {
+  async function finishSharePoint() {
     await signIn("sharepoint");
     const live = liveSharePointMatters(await loadSharePointMatters());
     setMatters(live);
@@ -266,7 +262,6 @@ export function KapadiaApp() {
     if (fromPath && live.some((item) => item.number === fromPath)) setMatterNumber(fromPath);
     else if (live.length) setMatterNumber(live[0].number);
     setSharePointPending(false);
-    setGraphDetail(`Signed in as ${account}. Matter lists were loaded from SharePoint.`);
   }
 
   async function connectMicrosoft() {
@@ -279,12 +274,11 @@ export function KapadiaApp() {
       setMatters([]);
       setEmails((prev) => prev.filter((item) => item.live));
       try {
-        await finishSharePoint(mail.account);
+        await finishSharePoint();
       } catch (error) {
         const message = error instanceof Error ? error.message : "SharePoint sign-in did not finish.";
         setSharePointPending(true);
         setAuthError(`${message} Email is signed in. Use Continue SharePoint sign-in to load live matters.`);
-        setGraphDetail(message);
       }
       try {
         const related = await searchMatterEmails(matterNumber, MAILBOXES[mailbox].email);
@@ -308,7 +302,7 @@ export function KapadiaApp() {
   async function continueSharePoint() {
     setAuthError("");
     try {
-      await finishSharePoint(graphAccount || "Microsoft 365");
+      await finishSharePoint();
       setStatus("SharePoint matters are loaded from the firm lists.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "SharePoint sign-in did not finish.";
@@ -693,7 +687,7 @@ export function KapadiaApp() {
       )}
 
       {workspace === "deploy" && <DeployPanel />}
-      {workspace === "settings" && <SettingsPanel graphDetail={graphDetail} graphAccount={graphAccount} ppConnected={ppConnected} onConnect={() => void connectMicrosoft()} onDisconnect={async () => { await signOut(); setGraphAccount(null); setLiveMail(false); setLiveMatters(false); setAuthError(""); setSharePointPending(false); setMatters(SAMPLE_MATTERS); setEmails(SAMPLE_EMAILS); setGraphDetail("Signed out. Sample matters are labeled as sample data."); }} onPpChange={(connected, label) => { setPpConnected(connected); setPpStatus(label); }} />}
+      {workspace === "settings" && <SettingsPanel graphAccount={graphAccount} liveMail={liveMail} liveMatters={liveMatters} ppConnected={ppConnected} onConnect={() => void connectMicrosoft()} onDisconnect={async () => { await signOut(); setGraphAccount(null); setLiveMail(false); setLiveMatters(false); setAuthError(""); setSharePointPending(false); setMatters(SAMPLE_MATTERS); setEmails(SAMPLE_EMAILS); }} onPpChange={(connected, label) => { setPpConnected(connected); setPpStatus(label); }} />}
     </div>
   );
 }
@@ -1201,7 +1195,8 @@ function DeployPanel() {
   );
 }
 
-function SettingsPanel({ graphDetail, graphAccount, ppConnected, onConnect, onDisconnect, onPpChange }: { graphDetail: string; graphAccount: string | null; ppConnected: boolean; onConnect: () => void; onDisconnect: () => void; onPpChange: (connected: boolean, label: string) => void }) {
+function SettingsPanel({ graphAccount, liveMail, liveMatters, ppConnected, onConnect, onDisconnect, onPpChange }: { graphAccount: string | null; liveMail: boolean; liveMatters: boolean; ppConnected: boolean; onConnect: () => void; onDisconnect: () => void; onPpChange: (connected: boolean, label: string) => void }) {
+  const graphDetail = graphConnectionNotice(graphAccount, liveMail, liveMatters);
   const [token, setToken] = useState("");
   const [ppDetail, setPpDetail] = useState("Checking PracticePanther…");
   const [oauthReady, setOauthReady] = useState(false);
@@ -1249,8 +1244,8 @@ function SettingsPanel({ graphDetail, graphAccount, ppConnected, onConnect, onDi
             setPpDetail(status.detail);
           }}>Save bearer token</button>
           <h3>Microsoft Graph connection</h3>
-          <p data-testid="graph-detail">{graphDetail}</p>
-          <p>{graphAccount ? `Signed in as ${graphAccount}.` : "Not signed in. Sample matters are labeled as sample data."}</p>
+          {graphDetail && <p data-testid="graph-detail">{graphDetail}</p>}
+          <p>{graphAccount || liveMail || liveMatters ? `Signed in as ${graphAccount || "Microsoft 365"}.` : "Not signed in. Sample matters are labeled as sample data."}</p>
           <div className="row">
             <button className="btn" data-testid="graph-signin" onClick={onConnect}>Sign in with Microsoft 365</button>
             <button className="btn secondary" data-testid="graph-signout" onClick={onDisconnect}>Sign out</button>
