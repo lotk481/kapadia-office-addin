@@ -1,6 +1,7 @@
 "use client";
 
 import { getAccessToken } from "./msalAuth";
+import { FIRM_HOSTNAME, FIRM_SITES, type FirmSiteName } from "./firmConfig";
 import { encodeShareId, fileNameFromUrl, FOLDER_CONFLICT_BEHAVIOR, graphAccessMessage, parentFolderUrl, sharePointItemPath } from "./folderLink";
 import { extractDriveFileText } from "./fileText";
 import { validateDocx } from "./highlightDocx";
@@ -118,6 +119,27 @@ export async function resolveOptionalDriveItem(url: string): Promise<(DriveEntry
     if (/403|404|accessDenied|denied access|not found/i.test(message)) return null;
     return null;
   }
+}
+
+export async function listLibraryRoot(site: FirmSiteName): Promise<{ driveId: string; rootId: string; name: string }> {
+  const def = FIRM_SITES.find((item) => item.name === site);
+  if (!def) throw new Error(`Unknown SharePoint library ${site}.`);
+  const info = await graphJson<{ id: string }>(`/sites/${FIRM_HOSTNAME}:${def.path}?$select=id`);
+  const root = await graphJson<{ id: string; name?: string; parentReference?: { driveId?: string } }>(
+    `/sites/${info.id}/drive/root?$select=id,name,parentReference`,
+  );
+  const driveId = root.parentReference?.driveId;
+  if (!driveId) throw new Error(`Could not open the ${site} library.`);
+  return { driveId, rootId: root.id, name: site };
+}
+
+export async function getDriveParent(driveId: string, itemId: string): Promise<DriveEntry | null> {
+  const item = await graphJson<{ id: string; name: string; webUrl?: string; folder?: unknown; parentReference?: { id?: string; driveId?: string } }>(
+    `/drives/${driveId}/items/${itemId}?$select=id,name,webUrl,folder,parentReference`,
+  );
+  const parentId = item.parentReference?.id;
+  if (!parentId) return null;
+  return { id: parentId, name: "Parent", folder: true, webUrl: "", driveId: item.parentReference?.driveId || driveId };
 }
 
 export async function listDriveChildren(driveId: string, itemId: string): Promise<DriveEntry[]> {

@@ -16,6 +16,7 @@ import {
 } from "@/lib/graphFolder";
 import { loadReferenceSources, type ReferenceSource } from "@/lib/referenceSources";
 import type { Matter } from "@/lib/types";
+import { FolderPicker } from "@/components/FolderPicker";
 
 export const FOLDER_ASSISTANT_SIGN_IN = "Sign in to use the Folder assistant";
 
@@ -50,6 +51,8 @@ export function FolderAssistantPanel({
   const [resultUrl, setResultUrl] = useState("");
   const [folderPath, setFolderPath] = useState("");
   const [documentName, setDocumentName] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickedFolder, setPickedFolder] = useState<{ driveId: string; folderId: string } | null>(null);
 
   const liveMatters = liveFiles ? liveSharePointMatters(matters) : matters;
   const folderMatter = matterForFolder(folderPath || link, liveMatters);
@@ -168,8 +171,10 @@ export function FolderAssistantPanel({
         onStatus(FOLDER_ASSISTANT_SIGN_IN);
         return;
       }
-      const folder = await resolveDriveItem(link);
-      const folderItem = folder.folder ? folder : await resolveDriveItem(folder.parentUrl);
+      const folder = pickedFolder ? null : await resolveDriveItem(link);
+      const folderItem = pickedFolder
+        ? { driveId: pickedFolder.driveId, id: pickedFolder.folderId }
+        : folder!.folder ? folder! : await resolveDriveItem(folder!.parentUrl);
       const saved = await createFolderFile({
         driveId: folderItem.driveId,
         folderId: folderItem.id,
@@ -221,7 +226,40 @@ export function FolderAssistantPanel({
         <button className="btn secondary" data-testid="assistant-browse" type="button" disabled={busy} onClick={() => void browse()}>
           {busy ? "Opening…" : "Browse"}
         </button>
+        <button className="btn secondary" data-testid="assistant-choose-folder" type="button" onClick={() => setPickerOpen((open) => !open)}>
+          Choose folder
+        </button>
       </div>
+      {pickerOpen && (
+        <FolderPicker
+          liveFiles={liveFiles}
+          startUrl={folderPath || link}
+          onError={(message) => {
+            setResult(message);
+            setResultTone("error");
+          }}
+          onSelect={(folder) => {
+            setPickerOpen(false);
+            setPickedFolder({ driveId: folder.driveId, folderId: folder.folderId });
+            setLink(folder.webUrl || link);
+            setFolderPath(folder.path);
+            if (liveFiles && folder.driveId !== "sample") {
+              void listDriveChildren(folder.driveId, folder.folderId).then((children) => {
+                setEntries(children);
+                setSelected(children.find((child) => !child.folder) ?? null);
+                setResult(`Selected ${folder.path}.`);
+                setResultTone("ok");
+              }).catch((error) => {
+                setResult(error instanceof Error ? error.message : "Could not list that folder.");
+                setResultTone("error");
+              });
+            } else {
+              setResult(`Selected ${folder.path}.`);
+              setResultTone("ok");
+            }
+          }}
+        />
+      )}
       {entries.length > 0 && (
         <label className="field">File
           <select data-testid="assistant-file" value={selected?.id || ""} onChange={(e) => setSelected(entries.find((entry) => entry.id === e.target.value) ?? null)}>

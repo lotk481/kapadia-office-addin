@@ -20,6 +20,21 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; overflow-x: hidden; color-scheme: light; }
+html[data-theme="dark"] {
+  --ivory: #1b1d22;
+  --ink: #f7f4ec;
+  --muted: #c5c0b4;
+  --line: #3a4154;
+  --white: #242833;
+  --chip: #2a3142;
+  color-scheme: dark;
+}
+html[data-theme="dark"] body,
+html[data-theme="dark"] .app { background: var(--ivory); color: var(--ink); }
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea { background: var(--white); color: var(--ink); }
 body {
   font-family: var(--sans);
   color: var(--ink);

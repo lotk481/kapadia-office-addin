@@ -15,6 +15,7 @@ import {
   insertOutlookHtml,
   insertWordHtml,
   readOutlookItem,
+  watchOutlookItemChanged,
   readWordText,
   replaceWordPlaceholders,
   setWordWatermark,
@@ -37,6 +38,9 @@ import { loadSharePointMatters, searchMatterEmails, uploadMatterFile } from "@/l
 import { BASE_PATH } from "@/lib/firmConfig";
 import { WORD_TEMPLATES_ENABLED } from "@/lib/featureFlags";
 import { graphConnectionNotice } from "@/lib/graphNotice";
+import { detectEmailMatter, manualMatterForEmail, rememberRecentMatter, saveManualMatter } from "@/lib/matterSearch";
+import { MatterSearch } from "@/components/MatterSearch";
+import { isDarkBackground } from "@/lib/folderNav";
 
 type Workspace = "outlook" | "word" | "deploy" | "settings";
 type OutlookTool = "matter" | "file" | "template" | "guard" | "assistant";
@@ -108,7 +112,10 @@ export function KapadiaApp() {
   const [emails, setEmails] = useState<SampleEmail[]>(SAMPLE_EMAILS);
   const [docKey, setDocKey] = useState<keyof typeof SAMPLE_WORD_DOCS>("buyer-rider");
   const [docHtml, setDocHtml] = useState(SAMPLE_WORD_DOCS["buyer-rider"].html);
-  const [matterNumber, setMatterNumber] = useState("4811");
+  const [matterNumber, setMatterNumber] = useState("");
+  const [emailKey, setEmailKey] = useState("");
+  const [detectReason, setDetectReason] = useState("");
+  const mattersRef = useRef<Matter[]>([]);
   const [clauses, setClauses] = useState<Clause[]>(SEED_CLAUSES);
   const [status, setStatus] = useState("");
   const [authError, setAuthError] = useState("");
@@ -128,10 +135,22 @@ export function KapadiaApp() {
   const shownMatters = liveMode ? liveSharePointMatters(matters) : matters;
   const shownEmails = liveMode ? emails.filter((item) => item.live) : emails;
   const email = shownEmails.find((e) => e.id === emailId) ?? shownEmails[0] ?? (liveMode ? EMPTY_LIVE_EMAIL : SAMPLE_EMAILS[0]);
-  const matter = shownMatters.find((m) => m.number === matterNumber) ?? shownMatters[0] ?? (liveMode ? EMPTY_LIVE_MATTER : SAMPLE_MATTERS[0]);
+  mattersRef.current = shownMatters;
+  const matter = shownMatters.find((m) => m.number === matterNumber) ?? EMPTY_LIVE_MATTER;
   const demo = host === "browser";
   const sampleMode = !liveMode;
   const asset = (path: string) => `${BASE_PATH}${path}`;
+
+  useEffect(() => {
+    const applyTheme = () => {
+      const theme = window.Office?.context?.officeTheme;
+      const dark = Boolean(theme && (theme.isDarkTheme || isDarkBackground(theme.bodyBackgroundColor)));
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    };
+    applyTheme();
+    const timer = window.setInterval(applyTheme, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const launch = readLaunchParams();
@@ -169,12 +188,13 @@ export function KapadiaApp() {
               sizeBytes: a.sizeBytes,
               contentType: "application/octet-stream",
             })),
+            live: true,
           };
           setEmails([live]);
           setEmailId(live.id);
           setMailbox(mailboxFromEmail(item.from || MAILBOXES.tejas.email));
-          const found = detectMatter(`${item.subject}\n${item.bodyText}`, []);
-          if (found) setMatterNumber(found.number);
+          applyEmailMatter(live, item.conversationId || item.itemId || live.subject);
+          watchOutlookItemChanged(() => void refreshOutlookItem());
         }
       }
       if (effective === "word") {
@@ -185,11 +205,21 @@ export function KapadiaApp() {
           setDocHtml(textToHtml(text));
           const fromPath = matterNumberFromPath(currentDocumentUrl());
           const stamped = await readWordMatterStamp();
-          if (fromPath) setMatterNumber(fromPath);
-          else if (stamped) setMatterNumber(stamped);
-          else {
-            const found = detectMatter(text, []);
-            if (found) setMatterNumber(found.number);
+          if (fromPath) {
+            setMatterNumber(fromPath);
+            setDetectReason(`Matter ${fromPath} is in the document folder path.`);
+          } else if (stamped) {
+            setMatterNumber(stamped);
+            setDetectReason(`Matter ${stamped} is stamped on this document.`);
+          } else {
+            const found = detectMatter(text, mattersRef.current);
+            if (found) {
+              setMatterNumber(found.number);
+              setDetectReason(`Matter ${found.number} was found in the document text.`);
+            } else {
+              setMatterNumber("");
+              setDetectReason("");
+            }
           }
         }
       }
@@ -249,9 +279,16 @@ export function KapadiaApp() {
   }, [docHtml, workspace, docKey]);
 
   const detected = useMemo(
-    () => detectMatter(`${email.subject}\n${email.bodyText}`, shownMatters),
+    () => detectEmailMatter(email, shownMatters)?.matter,
     [email, shownMatters],
   );
+
+  useEffect(() => {
+    if (host !== "outlook" || workspace !== "outlook") return;
+    applyEmailMatter(email, emailKey || email.id);
+    // Re-detect when the open email or the live matter list changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [host, workspace, email.id, shownMatters]);
 
   async function finishSharePoint() {
     await signIn("sharepoint");
@@ -311,9 +348,66 @@ export function KapadiaApp() {
     }
   }
 
-  async function hydrateMatter(number: string) {
+  function applyEmailMatter(item: SampleEmail, key: string) {
+    setEmailKey(key);
+    const manual = manualMatterForEmail(key);
+    if (manual && mattersRef.current.some((entry) => entry.number === manual)) {
+      setMatterNumber(manual);
+      setDetectReason(workspace === "word" ? "Manually chosen for this document." : "Manually chosen for this email.");
+      return;
+    }
+    const hit = detectEmailMatter(item, mattersRef.current);
+    if (hit) {
+      setMatterNumber(hit.matter.number);
+      setDetectReason(hit.reason);
+      rememberRecentMatter(hit.matter.number);
+      return;
+    }
+    setMatterNumber("");
+    setDetectReason("");
+  }
+
+  async function refreshOutlookItem() {
+    const item = await readOutlookItem();
+    if (!item) return;
+    const live: SampleEmail = {
+      id: item.itemId || "live-outlook",
+      folder: item.isCompose ? "compose" : "inbox",
+      from: item.from || MAILBOXES.tejas.email,
+      to: item.to,
+      cc: item.cc,
+      subject: item.subject,
+      received: "Open item",
+      bodyText: item.bodyText,
+      bodyHtml: sanitizeHtml(item.bodyHtml || textToHtml(item.bodyText)),
+      attachments: item.attachments.map((attachment, index) => ({
+        id: `live-${index}`,
+        name: attachment.name,
+        sizeBytes: attachment.sizeBytes,
+        contentType: "application/octet-stream",
+      })),
+      live: true,
+    };
+    setEmails([live]);
+    setEmailId(live.id);
+    applyEmailMatter(live, item.conversationId || item.itemId || live.subject);
+  }
+
+  function chooseMatter(number: string) {
     setMatterNumber(number);
-    if (typeof localStorage !== "undefined") localStorage.setItem("kapadia.lastMatter", number);
+    setDetectReason(workspace === "word" ? "Manually chosen for this document." : "Manually chosen for this email.");
+    saveManualMatter(emailKey || email.id, number);
+    rememberRecentMatter(number);
+  }
+
+  function clearMatter() {
+    setMatterNumber("");
+    setDetectReason("");
+    saveManualMatter(emailKey || email.id, null);
+  }
+
+  async function hydrateMatter(number: string) {
+    chooseMatter(number);
     if (liveMatters) return;
     try {
       const res = await fetch(`/api/practicepanther/matters?id=${encodeURIComponent(number)}`);
@@ -445,8 +539,7 @@ export function KapadiaApp() {
                   data-testid={`email-${item.id}`}
                   onClick={() => {
                     setEmailId(item.id);
-                    const found = detectMatter(`${item.subject}\n${item.bodyText}`, matters);
-                    if (found) void hydrateMatter(found.number);
+                    applyEmailMatter(item, item.id);
                   }}
                 >
                   <div className="subject">{item.subject}</div>
@@ -490,6 +583,13 @@ export function KapadiaApp() {
           <section className="panel">
             <div className="panel-h"><h2>Kapadia Law</h2></div>
             <div className="panel-b">
+              <MatterSearch
+                matters={shownMatters}
+                selectedNumber={matter.number}
+                reason={detectReason}
+                onPick={chooseMatter}
+                onClear={clearMatter}
+              />
               <div className="toolnav">
                 <button className={outlookTool === "matter" ? "active" : ""} data-testid="tool-matter" onClick={() => setOutlookTool("matter")}>Matter</button>
                 <button className={outlookTool === "file" ? "active" : ""} data-testid="tool-file" onClick={() => setOutlookTool("file")}>Save and Attach</button>
@@ -497,7 +597,7 @@ export function KapadiaApp() {
                 <button className={outlookTool === "guard" ? "active" : ""} data-testid="tool-guard" onClick={() => { setOutlookTool("guard"); setEmailId("mail-compose-guard"); }}>Check Draft</button>
                 <button className={outlookTool === "assistant" ? "active" : ""} data-testid="tool-assistant" onClick={() => setOutlookTool("assistant")}>Assistant</button>
               </div>
-              {outlookTool === "matter" && <MatterPanel detected={detected} matter={matter} matters={shownMatters} onPick={(n) => void hydrateMatter(n)} />}
+              {outlookTool === "matter" && <MatterPanel detected={detectReason.startsWith("Manually") || !matter.number ? undefined : matter} matter={matter} matters={shownMatters} onPick={(n) => chooseMatter(n)} />}
               {outlookTool === "file" && <FilePanel email={email} matter={detected ?? matter} mailbox={mailbox} liveMail={liveMail} liveFiles={liveMode} onStatus={setStatus} />}
               {outlookTool === "template" && <TemplatePanel matter={detected ?? matter} mailbox={mailbox} host={host} onInsert={async (html, subject) => {
                 const safeHtml = sanitizeHtml(html);
@@ -580,7 +680,9 @@ export function KapadiaApp() {
                 liveFiles={liveMode}
                 sharePointReady={liveMatters}
                 onSignIn={() => void (liveMail ? continueSharePoint() : connectMicrosoft())}
-                onPickMatter={(number) => void hydrateMatter(number)}
+                onPickMatter={(number) => chooseMatter(number)}
+                onClearMatter={clearMatter}
+                detectReason={detectReason}
                 onStatus={setStatus}
               />
               <details className="drafting-tools">
@@ -728,6 +830,7 @@ function MatterPanel({ detected, matter, matters, onPick }: { detected?: Matter;
       </div>
       <label className="field">Switch matter
         <select data-testid="matter-select" value={current.number} onChange={(e) => onPick(e.target.value)}>
+          {!current.number && <option value="">No matter selected</option>}
           {matters.map((m) => <option key={m.practicePantherId || m.number} value={m.number}>{m.number} — {m.title}</option>)}
         </select>
       </label>

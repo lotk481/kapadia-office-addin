@@ -9,6 +9,8 @@ export interface OfficeItemSnapshot {
   cc: string[];
   attachments: { name: string; sizeBytes: number }[];
   isCompose: boolean;
+  itemId: string;
+  conversationId: string;
 }
 
 declare global {
@@ -70,6 +72,8 @@ export async function readOutlookItem(): Promise<OfficeItemSnapshot | null> {
     sizeBytes: a.size ?? 0,
   }));
   const isCompose = typeof item.subject !== "string";
+  const itemId = typeof item.itemId === "string" ? item.itemId : "";
+  const conversationId = typeof item.conversationId === "string" ? item.conversationId : "";
   return {
     subject: typeof subject === "string" ? subject : "",
     bodyText,
@@ -79,7 +83,15 @@ export async function readOutlookItem(): Promise<OfficeItemSnapshot | null> {
     cc,
     attachments,
     isCompose,
+    itemId,
+    conversationId,
   };
+}
+
+export function watchOutlookItemChanged(onChange: () => void): void {
+  const mailbox = window.Office?.context?.mailbox;
+  if (!mailbox?.addHandlerAsync || !window.Office?.EventType?.ItemChanged) return;
+  mailbox.addHandlerAsync(window.Office.EventType.ItemChanged, () => onChange());
 }
 
 async function readMaybeAsync<T>(value: T | Office.Subject | Office.Recipients | Office.From): Promise<unknown> {
