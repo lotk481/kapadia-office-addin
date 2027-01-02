@@ -6,6 +6,9 @@ import { getWordDocumentFile, stampWordMatter } from "@/lib/officeHost";
 import { uploadMatterFile } from "@/lib/graphLive";
 import { SHAREPOINT_FOLDERS, type MailboxId, type Matter, type SampleEmail, type SharePointFolder } from "@/lib/types";
 import { FolderAssistantPanel } from "@/components/FolderAssistantPanel";
+import { MatterSearch } from "@/components/MatterSearch";
+import { FolderPicker } from "@/components/FolderPicker";
+import { createFolderFile } from "@/lib/graphFolder";
 
 type SaveRecord = { name: string; folder: string; path: string; url: string; at: string };
 
@@ -35,6 +38,8 @@ export function WordMatterFlow({
   sharePointReady,
   onSignIn,
   onPickMatter,
+  onClearMatter,
+  detectReason,
   onStatus,
 }: {
   matter: Matter;
@@ -49,9 +54,13 @@ export function WordMatterFlow({
   sharePointReady: boolean;
   onSignIn: () => void;
   onPickMatter: (number: string) => void;
+  onClearMatter: () => void;
+  detectReason: string;
   onStatus: (status: string) => void;
 }) {
   const [folder, setFolder] = useState<SharePointFolder>("2. Drafts");
+  const [pickedFolder, setPickedFolder] = useState<{ driveId: string; folderId: string; path: string } | null>(null);
+  const [pickerError, setPickerError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<SaveRecord | null>(null);
   const [history, setHistory] = useState<SaveRecord[]>([]);
@@ -72,6 +81,13 @@ export function WordMatterFlow({
     <div className="stack word-flow" data-testid="word-matter-flow">
       <section className="flow-section" data-testid="section-matter">
         <h2>Matter</h2>
+        <MatterSearch
+          matters={matters}
+          selectedNumber={matter.number}
+          reason={detectReason}
+          onPick={onPickMatter}
+          onClear={onClearMatter}
+        />
         <label className="field">This document belongs to
           <select data-testid="matter-select" value={matter.number} onChange={(e) => onPickMatter(e.target.value)}>
             {!matter.number && <option value="">No live matter selected</option>}
@@ -107,6 +123,18 @@ export function WordMatterFlow({
       <section className="flow-section" data-testid="section-save-matter">
         <h2>Save to Matter</h2>
         <p className="muted">{matter.site} · {folder}. Existing files are not overwritten.</p>
+        <FolderPicker
+          liveFiles={liveFiles}
+          startUrl={matter.sharePointUrl}
+          onError={setPickerError}
+          onSelect={(next) => {
+            setPickedFolder(next);
+            setPickerError("");
+            onStatus(`Save folder: ${next.path}`);
+          }}
+        />
+        {pickerError && <p className="finding block" data-testid="save-folder-error" role="alert">{pickerError}</p>}
+        {pickedFolder && <p className="muted">Selected folder: {pickedFolder.path}</p>}
         <div className="folder-chips">
           {SHAREPOINT_FOLDERS.map((name) => (
             <button key={name} type="button" className={`chip-btn ${folder === name ? "active" : ""}`} onClick={() => setFolder(name)}>{name}</button>
@@ -138,7 +166,9 @@ export function WordMatterFlow({
               }
               let savedFile;
               try {
-                savedFile = await uploadMatterFile({
+                savedFile = pickedFolder && pickedFolder.driveId !== "sample"
+                  ? await createFolderFile({ driveId: pickedFolder.driveId, folderId: pickedFolder.folderId, filename: name, bytes })
+                  : await uploadMatterFile({
                   matter,
                   folder,
                   filename: name,
