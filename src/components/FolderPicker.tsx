@@ -101,7 +101,22 @@ export function FolderPicker({
           {FIRM_SITES.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
         </select>
       </label>
-      <p className="muted" data-testid="folder-breadcrumbs">{crumbPath(crumbs) || "Library"}</p>
+      <p className="muted" data-testid="folder-breadcrumbs">
+        {crumbs.length === 0 && "Library"}
+        {crumbs.map((crumb, index) => (
+          <span key={`${crumb.driveId}-${crumb.id}`}>
+            {index > 0 && " / "}
+            <button
+              type="button"
+              className="chip-btn"
+              data-testid={`folder-crumb-${index}`}
+              onClick={() => void show(crumbs.slice(0, index + 1))}
+            >
+              {crumb.name}
+            </button>
+          </span>
+        ))}
+      </p>
       <div className="row">
         <button className="btn secondary" data-testid="folder-up" type="button" disabled={busy || crumbs.length < 2} onClick={() => {
           const parent = upCrumb(crumbs);

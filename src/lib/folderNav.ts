@@ -12,6 +12,11 @@ export function crumbPath(crumbs: FolderCrumb[]): string {
   return crumbs.map((crumb) => crumb.name).join(" / ");
 }
 
+export function jumpCrumb(crumbs: FolderCrumb[], index: number): FolderCrumb[] {
+  if (index < 0 || index >= crumbs.length) return crumbs;
+  return crumbs.slice(0, index + 1);
+}
+
 export function isDarkBackground(color: string | undefined): boolean {
   const hex = (color || "").replace("#", "");
   if (hex.length !== 6) return false;
