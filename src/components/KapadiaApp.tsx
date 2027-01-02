@@ -38,7 +38,7 @@ import { loadSharePointMatters, searchMatterEmails, uploadMatterFile } from "@/l
 import { BASE_PATH } from "@/lib/firmConfig";
 import { WORD_TEMPLATES_ENABLED } from "@/lib/featureFlags";
 import { graphConnectionNotice } from "@/lib/graphNotice";
-import { detectEmailMatter, manualMatterForEmail, rememberRecentMatter, saveManualMatter } from "@/lib/matterSearch";
+import { clearedMatterStaysCleared, detectEmailMatter, manualMatterForEmail, rememberRecentMatter, saveManualMatter } from "@/lib/matterSearch";
 import { MatterSearch } from "@/components/MatterSearch";
 import { isDarkBackground } from "@/lib/folderNav";
 
@@ -115,6 +115,8 @@ export function KapadiaApp() {
   const [matterNumber, setMatterNumber] = useState("");
   const [emailKey, setEmailKey] = useState("");
   const [detectReason, setDetectReason] = useState("");
+  const clearedEmailKeyRef = useRef("");
+  const [focusMatterSearch, setFocusMatterSearch] = useState(false);
   const mattersRef = useRef<Matter[]>([]);
   const [clauses, setClauses] = useState<Clause[]>(SEED_CLAUSES);
   const [status, setStatus] = useState("");
@@ -356,7 +358,12 @@ export function KapadiaApp() {
       setDetectReason(workspace === "word" ? "Manually chosen for this document." : "Manually chosen for this email.");
       return;
     }
-    const hit = detectEmailMatter(item, mattersRef.current);
+    if (clearedMatterStaysCleared(clearedEmailKeyRef.current, key)) {
+      setMatterNumber("");
+      setDetectReason("");
+      return;
+    }
+    const hit = detectEmailMatter(item, mattersRef.current, graphAccount || "");
     if (hit) {
       setMatterNumber(hit.matter.number);
       setDetectReason(hit.reason);
@@ -394,6 +401,8 @@ export function KapadiaApp() {
   }
 
   function chooseMatter(number: string) {
+    clearedEmailKeyRef.current = "";
+    setFocusMatterSearch(false);
     setMatterNumber(number);
     setDetectReason(workspace === "word" ? "Manually chosen for this document." : "Manually chosen for this email.");
     saveManualMatter(emailKey || email.id, number);
@@ -401,9 +410,18 @@ export function KapadiaApp() {
   }
 
   function clearMatter() {
+    const key = emailKey || email.id;
+    clearedEmailKeyRef.current = key;
     setMatterNumber("");
     setDetectReason("");
-    saveManualMatter(emailKey || email.id, null);
+    setFocusMatterSearch(true);
+    saveManualMatter(key, null);
+  }
+
+  function useDetectedMatter() {
+    clearedEmailKeyRef.current = "";
+    setFocusMatterSearch(false);
+    applyEmailMatter(email, emailKey || email.id);
   }
 
   async function hydrateMatter(number: string) {
@@ -589,6 +607,9 @@ export function KapadiaApp() {
                 reason={detectReason}
                 onPick={chooseMatter}
                 onClear={clearMatter}
+                detectedNumber={detectEmailMatter(email, shownMatters, graphAccount || "")?.matter.number}
+                onUseDetected={useDetectedMatter}
+                focusSearch={focusMatterSearch}
               />
               <div className="toolnav">
                 <button className={outlookTool === "matter" ? "active" : ""} data-testid="tool-matter" onClick={() => setOutlookTool("matter")}>Matter</button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { readRecentMatters, searchMatters } from "@/lib/matterSearch";
 import type { Matter } from "@/lib/types";
 
@@ -10,14 +10,24 @@ export function MatterSearch({
   reason,
   onPick,
   onClear,
+  detectedNumber,
+  onUseDetected,
+  focusSearch,
 }: {
   matters: Matter[];
   selectedNumber: string;
   reason: string;
   onPick: (number: string) => void;
   onClear: () => void;
+  detectedNumber?: string;
+  onUseDetected?: () => void;
+  focusSearch?: boolean;
 }) {
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusSearch) inputRef.current?.focus();
+  }, [focusSearch]);
   const results = useMemo(() => searchMatters(query, matters), [query, matters]);
   const recent = readRecentMatters()
     .map((number) => matters.find((matter) => matter.number === number))
@@ -27,6 +37,7 @@ export function MatterSearch({
     <div className="stack" data-testid="matter-search">
       <label className="field">Search matters
         <input
+          ref={inputRef}
           data-testid="matter-search-input"
           type="search"
           value={query}
@@ -71,8 +82,13 @@ export function MatterSearch({
         <button className="btn secondary" data-testid="matter-clear" type="button" onClick={onClear}>Clear</button>
       </div>
       <p className="muted" data-testid="matter-detect-reason">
-        {selectedNumber ? reason || `Matter ${selectedNumber} is selected.` : "No confident matter match. Search to choose one."}
+        {selectedNumber ? reason || `Matter ${selectedNumber} is selected.` : "No matter detected"}
       </p>
+      {!selectedNumber && detectedNumber && onUseDetected && (
+        <button className="btn secondary" data-testid="matter-use-detected" type="button" onClick={onUseDetected}>
+          Use detected matter ({detectedNumber})
+        </button>
+      )}
     </div>
   );
 }

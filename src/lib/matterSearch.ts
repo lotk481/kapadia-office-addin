@@ -37,20 +37,39 @@ export function searchMatters(query: string, matters: Matter[]): Matter[] {
   return matters.filter((matter) => haystack(matter).includes(needle)).slice(0, 12);
 }
 
-function emailsOf(input: EmailMatterInput): string[] {
-  return [input.from, ...input.to, ...input.cc].map((value) => value.toLowerCase()).filter(Boolean);
+function addressOf(value: string): string {
+  const angled = value.match(/<([^>]+)>/);
+  return (angled ? angled[1] : value).trim().toLowerCase();
 }
 
-export function detectEmailMatter(input: EmailMatterInput, matters: Matter[]): MatterMatch | null {
+export function isIgnoredContact(address: string, mailboxUser = ""): boolean {
+  const email = addressOf(address);
+  if (!email) return true;
+  if (email.endsWith("@kapadialaw.com")) return true;
+  if (mailboxUser && email === addressOf(mailboxUser)) return true;
+  const local = email.split("@")[0] || "";
+  return /^(no-?reply|donotreply|do-not-reply|notifications?|mailer-daemon)$/i.test(local);
+}
+
+function emailsOf(input: EmailMatterInput, mailboxUser = ""): string[] {
+  return [input.from, ...input.to, ...input.cc]
+    .map(addressOf)
+    .filter((value) => value && !isIgnoredContact(value, mailboxUser));
+}
+
+export function detectEmailMatter(input: EmailMatterInput, matters: Matter[], mailboxUser = ""): MatterMatch | null {
   const text = `${input.subject}\n${input.bodyText}`;
   for (const number of extractMatterNumbers(text)) {
     const matter = matters.find((item) => item.number === number);
     if (matter) return { matter, reason: `Matter number ${number} is in the email.` };
   }
 
-  const addresses = emailsOf(input);
+  const addresses = emailsOf(input, mailboxUser);
   const byEmail = matters.find((matter) =>
-    matter.contacts.some((contact) => contact.email && addresses.some((address) => address.includes(contact.email.toLowerCase()))),
+    matter.contacts.some((contact) => {
+      const email = addressOf(contact.email || "");
+      return Boolean(email) && !isIgnoredContact(email, mailboxUser) && addresses.includes(email);
+    }),
   );
   if (byEmail) return { matter: byEmail, reason: `A sender or recipient matches a contact on matter ${byEmail.number}.` };
 
@@ -100,6 +119,10 @@ export function manualMatterForEmail(emailKey: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function clearedMatterStaysCleared(clearedKey: string, emailKey: string): boolean {
+  return Boolean(clearedKey) && clearedKey === emailKey;
 }
 
 export function saveManualMatter(emailKey: string, number: string | null): void {

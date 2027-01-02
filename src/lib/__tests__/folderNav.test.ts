@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crumbPath, isDarkBackground, pushCrumb, sideBySideUrl, upCrumb } from "../folderNav";
+import { crumbPath, isDarkBackground, jumpCrumb, pushCrumb, sideBySideUrl, upCrumb } from "../folderNav";
 
 describe("folder picker and side by side", () => {
   it("moves down and up a folder tree with breadcrumbs", () => {
@@ -8,6 +8,8 @@ describe("folder picker and side by side", () => {
     expect(crumbPath(down)).toBe("RealEstateFiles / 4746 - Paragas");
     expect(upCrumb(down)).toEqual(root);
     expect(upCrumb(root)).toEqual(root);
+    const deep = pushCrumb(down, { id: "seller", name: "Seller Docs", driveId: "drive" });
+    expect(jumpCrumb(deep, 1)).toEqual(down);
   });
 
   it("opens Word desktop with an ms-word link and defaults theme to light", () => {

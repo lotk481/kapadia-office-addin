@@ -74,4 +74,39 @@ describe("matter search and email detection", () => {
     );
     expect(miss).toBeNull();
   });
+
+  it("ignores firm addresses and no-reply senders when matching contacts", () => {
+    const withFirmContact = [
+      {
+        ...matters[1],
+        contacts: [
+          { role: "client" as const, name: "Vicente Paragas", email: "vicente.paragas@example.com" },
+          { role: "other" as const, name: "Tejas", email: "tejas@kapadialaw.com" },
+        ],
+      },
+    ];
+    const receipt = detectEmailMatter(
+      {
+        from: "noreply@parkmobile.io",
+        to: ["tejas@kapadialaw.com"],
+        cc: [],
+        subject: "ParkMobile receipt",
+        bodyText: "Thanks for parking.",
+      },
+      withFirmContact,
+      "tejas@kapadialaw.com",
+    );
+    expect(receipt).toBeNull();
+    const digest = detectEmailMatter(
+      {
+        from: "Quora Digest <no-reply@quora.com>",
+        to: ["support@kapadialaw.com"],
+        cc: [],
+        subject: "Quora Digest",
+        bodyText: "Top stories",
+      },
+      withFirmContact,
+    );
+    expect(digest).toBeNull();
+  });
 });
